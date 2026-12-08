@@ -26,6 +26,7 @@ import (
 	"github.com/Arutoria2024/Siyin-Next/internal/mcp"
 	"github.com/Arutoria2024/Siyin-Next/internal/runtime"
 	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/Arutoria2024/Siyin-Next/internal/upstream"
 	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
 )
 
@@ -986,6 +987,27 @@ func (s *Server) handleWorkbench(w http.ResponseWriter, r *http.Request, p auth.
 		}
 		writeJSON(w, http.StatusCreated, task)
 		return
+
+	case path == "/api/v1/tasks/import" && r.Method == http.MethodPost:
+		filename := strings.TrimSpace(r.Header.Get("X-Filename"))
+		if filename == "" {
+			filename = r.URL.Query().Get("filename")
+		}
+		if filename == "" {
+			filename = "import.wav"
+		}
+		data, err := io.ReadAll(io.LimitReader(r.Body, 64*1024*1024))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "读取上传音频失败: "+err.Error())
+			return
+		}
+		task, err := s.wb.ImportAudio(r.Context(), filename, data)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, task)
+		return
 	}
 
 	// Sub-resources under /api/v1/tasks/{id}/...
@@ -1307,6 +1329,67 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+		return
+
+	case "/api/v1/admin/upstream":
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "use GET")
+			return
+		}
+		st, err := upstream.CheckUpdate(r.Context(), s.config().AppRoot, "")
+		if err != nil && st.Error == "" {
+			st.Error = err.Error()
+		}
+		writeJSON(w, http.StatusOK, st)
+		return
+
+	case "/api/v1/admin/upstream/sync":
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "use POST")
+			return
+		}
+		res, err := upstream.SyncFromGit(r.Context(), s.config().AppRoot)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		s.mu.Lock()
+		added := s.cfg.DiscoverUpstreamVoices(s.cfg.AppRoot)
+		_ = s.saveConfigLocked()
+		s.synth.UpdateConfig(s.cfg)
+		if s.wb != nil {
+			s.wb.UpdateConfig(s.cfg)
+		}
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"previous_commit": res.PreviousCommit,
+			"new_commit":      res.NewCommit,
+			"tag":             res.Tag,
+			"copied_paths":    res.CopiedPaths,
+			"changed":         res.Changed,
+			"voices_added":    added,
+		})
+		return
+
+	case "/api/v1/admin/voices/rescan":
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "use POST")
+			return
+		}
+		s.mu.Lock()
+		added := s.cfg.DiscoverUpstreamVoices(s.cfg.AppRoot)
+		_ = s.saveConfigLocked()
+		s.synth.UpdateConfig(s.cfg)
+		if s.wb != nil {
+			s.wb.UpdateConfig(s.cfg)
+		}
+		voices := make([]string, 0, len(s.cfg.Voices))
+		for k := range s.cfg.Voices {
+			voices = append(voices, k)
+		}
+		s.mu.Unlock()
+		sort.Strings(voices)
+		writeJSON(w, http.StatusOK, map[string]any{"added": added, "voices": voices})
 		return
 	}
 	writeErr(w, http.StatusNotFound, "unknown admin endpoint")

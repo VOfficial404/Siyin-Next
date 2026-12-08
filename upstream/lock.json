@@ -1,0 +1,14 @@
+{
+  "repo": "Arutoria2024/Siyin",
+  "branch": "main",
+  "tag": "v1.1.0",
+  "commit": "7c757fb7d3abde39aec8a8eed5fb0836d139fbc7",
+  "synced_at": "2026-12-08T15:35:00Z",
+  "tracked_paths": {
+    "app/frontend": "sidecar",
+    "packaging/staging/app/models/voices": "upstream/voices",
+    "docs/runtime-lock.json": "docs/runtime-lock.json",
+    "docs/人声呼吸抑制与EQ处理规范.md": "docs/人声呼吸抑制与EQ处理规范.md",
+    "docs/licenses": "docs/licenses"
+  }
+}

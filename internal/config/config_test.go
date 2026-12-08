@@ -61,3 +61,27 @@ func TestValidateLANPort(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscoverUpstreamVoices(t *testing.T) {
+	dir := t.TempDir()
+	vdir := filepath.Join(dir, "models", "voices", "siq8")
+	if err := os.MkdirAll(vdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"siq8","version":"v5turbo","ar":"@APP_ROOT@/models/voices/siq8/ar.gguf"}`
+	if err := os.WriteFile(filepath.Join(vdir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Default(dir)
+	added := cfg.DiscoverUpstreamVoices(dir)
+	if added != 1 {
+		t.Fatalf("expected 1 discovered voice, got %d", added)
+	}
+	if _, ok := cfg.Voices["siq8"]; !ok {
+		t.Fatal("expected siq8 voice registered")
+	}
+	updated, _ := os.ReadFile(filepath.Join(vdir, "manifest.json"))
+	if strings.Contains(string(updated), "@APP_ROOT@") {
+		t.Fatalf("expected @APP_ROOT@ resolved in manifest: %s", string(updated))
+	}
+}

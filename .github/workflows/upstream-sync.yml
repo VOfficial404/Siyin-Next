@@ -1,0 +1,78 @@
+name: Upstream Sync (Arutoria2024/Siyin)
+
+on:
+  schedule:
+    - cron: "0 4 * * *" # Daily at 04:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: Sync voices, sidecar & runtime lock from Arutoria2024/Siyin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+
+      - name: Check & apply upstream updates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          go run ./cmd/siyin sync --apply
+
+      - name: Detect changes
+        id: diff
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with Arutoria2024/Siyin."
+          fi
+
+      - name: Verify compatibility (go vet & unit tests)
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Open or update Upstream Sync Pull Request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="chore/upstream-sync"
+          git checkout -B "$BRANCH"
+          git add sidecar upstream docs/runtime-lock.json docs/licenses "docs/人声呼吸抑制与EQ处理规范.md"
+          TAG=$(python3 -c 'import json; print(json.load(open("upstream/lock.json")).get("tag",""))')
+          SHA=$(python3 -c 'import json; print(json.load(open("upstream/lock.json")).get("commit","")[:7])')
+          git commit -m "chore(upstream): sync Arutoria2024/Siyin ${TAG} (${SHA})"
+          git push -f origin "$BRANCH"
+
+          if gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number' | grep -q '[0-9]'; then
+            echo "Updated existing upstream sync PR."
+          else
+            gh pr create \
+              --title "chore(upstream): 同步上游 Arutoria2024/Siyin ${TAG} (${SHA})" \
+              --body "自动检测到上游仓库 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin) 更新，已同步以下受管路径并通过 \`go test -race ./...\` 验证：
+
+- \`sidecar/\`（上游 \`app/frontend/\`）
+- \`upstream/voices/\`（上游音色清单模板）
+- \`docs/runtime-lock.json\` 与 \`docs/人声呼吸抑制与EQ处理规范.md\`
+- \`upstream/lock.json\`
+
+不会覆盖 Siyin-Next 自有 Go 代码、用户配置或 API Token。" \
+              --base main \
+              --head "$BRANCH"
+          fi

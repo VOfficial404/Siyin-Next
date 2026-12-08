@@ -553,6 +553,84 @@ func (s *Service) Waveform(id string, bars int) ([]float64, error) {
 	return audio.WaveformPeaks(p, bars)
 }
 
+// ImportAudio imports a local audio file (WAV directly or MP3/FLAC/M4A/OGG via FFmpeg)
+// into the workbench library so it can be played, visualized, and exported to other formats.
+func (s *Service) ImportAudio(ctx context.Context, filename string, data []byte) (TaskSummary, error) {
+	if len(data) == 0 {
+		return TaskSummary{}, errors.New("空音频文件")
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	switch ext {
+	case ".wav", ".mp3", ".flac", ".m4a", ".ogg", ".opus", ".aac":
+	default:
+		return TaskSummary{}, fmt.Errorf("不支持导入的音频格式: %s", ext)
+	}
+	id := newTaskID()
+	folder := filepath.Join(s.dataDir, id)
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return TaskSummary{}, err
+	}
+	master := filepath.Join(folder, "master.wav")
+	sr := 24000
+
+	// Fast path: already a valid mono 16-bit WAV -> keep directly without requiring FFmpeg.
+	if ext == ".wav" {
+		if wf, err := audio.ParseWAVHeader(data); err == nil && wf.Channels == 1 && wf.Bits == 16 && (wf.SampleRate == 24000 || wf.SampleRate == 48000) {
+			sr = wf.SampleRate
+			if err := os.WriteFile(master, data, 0o644); err != nil {
+				_ = os.RemoveAll(folder)
+				return TaskSummary{}, err
+			}
+		}
+	}
+	if _, err := os.Stat(master); err != nil {
+		s.mu.RLock()
+		cfg := s.cfg
+		s.mu.RUnlock()
+		tmpIn := filepath.Join(folder, "import_src"+ext)
+		if err := os.WriteFile(tmpIn, data, 0o644); err != nil {
+			_ = os.RemoveAll(folder)
+			return TaskSummary{}, err
+		}
+		defer os.Remove(tmpIn)
+		if err := audio.NormalizeToWAV24k(ctx, tmpIn, master, cfg); err != nil {
+			_ = os.RemoveAll(folder)
+			return TaskSummary{}, err
+		}
+	}
+
+	dur, detectedSR, err := audio.ReadWAVDurationSeconds(master)
+	if err != nil {
+		_ = os.RemoveAll(folder)
+		return TaskSummary{}, err
+	}
+	if detectedSR > 0 {
+		sr = detectedSR
+	}
+	title, _ := deriveTitle("", "", filename)
+	now := float64(time.Now().UnixNano()) / 1e9
+	_, err = s.db.Exec(
+		`INSERT INTO tasks(id,title,text,voice,speed,sr,state,done,total,created,duration,title_source,source_type,text_lang,postprocess,raw_available)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, title, "", "", 1.0, sr, "completed", 1, 1, now, dur, "filename", "import", "zh", 0, 0,
+	)
+	if err != nil {
+		_ = os.RemoveAll(folder)
+		return TaskSummary{}, err
+	}
+	return TaskSummary{
+		ID:         id,
+		Title:      title,
+		SampleRate: sr,
+		State:      "completed",
+		Done:       1,
+		Total:      1,
+		Created:    now,
+		Duration:   dur,
+		SourceType: "import",
+	}, nil
+}
+
 func (s *Service) wake() {
 	select {
 	case s.wakeCh <- struct{}{}:

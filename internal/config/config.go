@@ -321,6 +321,7 @@ func Load(path, appRoot string) (*Config, error) {
 
 	cfg.ResolvePaths(appRoot)
 	cfg.EnsureBootstrap()
+	cfg.DiscoverUpstreamVoices(appRoot)
 	return cfg, nil
 }
 

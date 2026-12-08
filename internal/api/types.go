@@ -59,3 +59,27 @@ type LoadPoint struct {
 	TempC  *int  `json:"temp_c,omitempty"`
 	VRAMMB *int  `json:"vram_mb,omitempty"`
 }
+
+// UpstreamStatus reports version comparison with upstream Arutoria2024/Siyin.
+type UpstreamStatus struct {
+	Repo          string `json:"repo"`
+	CurrentTag    string `json:"current_tag"`
+	LatestTag     string `json:"latest_tag"`
+	CurrentCommit string `json:"current_commit"`
+	LatestCommit  string `json:"latest_commit"`
+	CommitMessage string `json:"commit_message,omitempty"`
+	HasUpdate     bool   `json:"has_update"`
+	ReleaseURL    string `json:"release_url,omitempty"`
+	CheckedAt     int64  `json:"checked_at"`
+	Error         string `json:"error,omitempty"`
+}
+
+// UpstreamSyncResult summarizes an applied upstream sync.
+type UpstreamSyncResult struct {
+	PreviousCommit string   `json:"previous_commit"`
+	NewCommit      string   `json:"new_commit"`
+	Tag            string   `json:"tag"`
+	CopiedPaths    []string `json:"copied_paths"`
+	Changed        bool     `json:"changed"`
+	VoicesAdded    int      `json:"voices_added"`
+}

@@ -462,3 +462,27 @@ func copyFileAtomic(src, dst string) error {
 	}
 	return os.Rename(tmp, dst)
 }
+
+// NormalizeToWAV24k converts any FFmpeg-supported input audio file into mono 24kHz s16le WAV.
+func NormalizeToWAV24k(ctx context.Context, srcPath, dstWAV string, cfg *config.Config) error {
+	ffmpeg := FindFFmpeg(cfg)
+	if ffmpeg == "" {
+		return errors.New("导入非 24k/48k 单声道 WAV 音频需要 FFmpeg")
+	}
+	partial := dstWAV + ".part"
+	defer func() { _ = os.Remove(partial) }()
+	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, ffmpeg,
+		"-v", "error", "-nostdin", "-y",
+		"-i", srcPath,
+		"-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le",
+		"-threads", "2", "-f", "wav", partial)
+	hideWindow(cmd)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("音频导入转码失败：%s (%w)", strings.TrimSpace(stderr.String()), err)
+	}
+	return os.Rename(partial, dstWAV)
+}

@@ -371,6 +371,90 @@ func (c *Client) SetReference(ctx context.Context, args map[string]any) (map[str
 	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/reference", args, &out)
 }
 
+func (c *Client) ImportAudio(ctx context.Context, filename string, data []byte) (api.TaskSummary, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.BaseURL+"/api/v1/tasks/import?filename="+url.QueryEscape(filename), bytes.NewReader(data))
+	if err != nil {
+		return api.TaskSummary{}, err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("X-Filename", filename)
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return api.TaskSummary{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return api.TaskSummary{}, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return api.TaskSummary{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var out api.TaskSummary
+	return out, json.Unmarshal(raw, &out)
+}
+
+func (c *Client) CheckUpstream(ctx context.Context) (api.UpstreamStatus, error) {
+	var out api.UpstreamStatus
+	return out, c.doJSON(ctx, http.MethodGet, "/api/v1/admin/upstream", nil, &out)
+}
+
+func (c *Client) SyncUpstream(ctx context.Context) (api.UpstreamSyncResult, error) {
+	var out api.UpstreamSyncResult
+	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/upstream/sync", map[string]any{}, &out)
+}
+
+func (c *Client) RescanVoices(ctx context.Context) (int, []string, error) {
+	var out struct {
+		Added  int      `json:"added"`
+		Voices []string `json:"voices"`
+	}
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/admin/voices/rescan", map[string]any{}, &out)
+	return out.Added, out.Voices, err
+}
+
+// EncodeConnectCode generates a compact one-line pairing URI (`siyin://connect?...`)
+// that mobile/remote clients can paste in one click.
+func EncodeConnectCode(name, baseURL, token string) string {
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	}
+	q.Set("url", strings.TrimRight(strings.TrimSpace(baseURL), "/"))
+	if token != "" {
+		q.Set("token", strings.TrimSpace(token))
+	}
+	return "siyin://connect?" + q.Encode()
+}
+
+// DecodeConnectCode parses a `siyin://connect?...` pairing URI into a ClientProfile.
+func DecodeConnectCode(code string) (config.ClientProfile, error) {
+	code = strings.TrimSpace(code)
+	u, err := url.Parse(code)
+	if err != nil || !strings.EqualFold(u.Scheme, "siyin") {
+		return config.ClientProfile{}, errors.New("无效连接码，应以 siyin://connect? 开头")
+	}
+	q := u.Query()
+	base := strings.TrimRight(strings.TrimSpace(q.Get("url")), "/")
+	if base == "" {
+		return config.ClientProfile{}, errors.New("连接码缺少 url 参数")
+	}
+	name := strings.TrimSpace(q.Get("name"))
+	if name == "" {
+		name = "remote"
+	}
+	return config.ClientProfile{
+		Name:    name,
+		BaseURL: base,
+		Token:   strings.TrimSpace(q.Get("token")),
+		Voice:   "si",
+	}, nil
+}
+
 // CallMCP forwards one JSON-RPC request to the server's /mcp endpoint (used by `siyin mcp`).
 func (c *Client) CallMCP(ctx context.Context, payload []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/mcp", bytes.NewReader(payload))

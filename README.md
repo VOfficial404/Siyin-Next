@@ -78,6 +78,10 @@ go build -o bin/siyin-app ./cmd/siyin-app
 # 诊断本机模型、引擎、sidecar、FFmpeg 与 GPU 环境
 ./bin/siyin doctor
 
+# 检查并同步上游 Arutoria2024/Siyin 的音色清单、sidecar 与运行时锁定（不覆盖本机 Token）
+./bin/siyin sync
+./bin/siyin sync --apply
+
 # 启动无头服务端（默认仅监听 127.0.0.1:9881；加 --lan 开启局域网 9890；加 --autostart 自动拉起本地引擎）
 ./bin/siyin serve --autostart --lan
 

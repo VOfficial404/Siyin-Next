@@ -20,6 +20,7 @@ import (
 	"github.com/Arutoria2024/Siyin-Next/internal/gateway"
 	"github.com/Arutoria2024/Siyin-Next/internal/runtime"
 	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/Arutoria2024/Siyin-Next/internal/upstream"
 	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
 	mygoaudio "github.com/egoist/mygo/audio"
 )
@@ -48,6 +49,8 @@ func main() {
 		err = cmdStatus(args)
 	case "doctor":
 		err = cmdDoctor(args)
+	case "sync":
+		err = cmdSync(args)
 	case "config":
 		err = cmdConfig(args)
 	case "version", "-v", "--version":
@@ -80,6 +83,7 @@ func printUsage() {
   tasks     管理作品库与队列（list / submit / show / cancel / retry / delete / export / pause）
   status    查看服务端健康、GPU、当前音色与队列状态
   doctor    诊断本地推理引擎、模型、text_sidecar、Python、FFmpeg 与 GPU 环境
+  sync      检查并同步上游 Arutoria2024/Siyin 的音色清单、sidecar 与运行时锁定
   config    管理本地/远程服务器 Profile 与分级 API Token
   version   显示版本号
 
@@ -592,6 +596,57 @@ func cmdDoctor(args []string) error {
 		fmt.Printf("  [%s] %-28s %s\n", mark, it.Name, it.Detail)
 	}
 	return nil
+}
+
+func cmdSync(args []string) error {
+	fs := flag.NewFlagSet("sync", flag.ExitOnError)
+	repoRoot := fs.String("repo-root", defaultAppRoot(), "Siyin-Next 根目录")
+	apply := fs.Bool("apply", false, "实际拉取并应用上游变更（默认仅检查）")
+	fromDir := fs.String("from", "", "从本地已克隆的 Arutoria2024/Siyin 目录同步（离线模式）")
+	_ = fs.Parse(args)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	if *fromDir != "" {
+		res, err := upstream.SyncFromSource(*repoRoot, *fromDir, "", "")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("已从本地目录 %s 同步完成，更新路径: %v\n", *fromDir, res.CopiedPaths)
+		return nil
+	}
+
+	if !*apply {
+		st, err := upstream.CheckUpdate(ctx, *repoRoot, "")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("上游仓库: %s\n", st.Repo)
+		fmt.Printf("  当前锁定: %s (%s)\n", st.CurrentTag, shortSHA(st.CurrentCommit))
+		fmt.Printf("  上游最新: %s (%s) %s\n", st.LatestTag, shortSHA(st.LatestCommit), st.CommitMessage)
+		if st.HasUpdate {
+			fmt.Println("  状态: 发现上游更新！运行 `siyin sync --apply` 同步 sidecar、音色清单与运行时锁定。")
+		} else {
+			fmt.Println("  状态: 已与上游保持最新。")
+		}
+		return nil
+	}
+
+	res, err := upstream.SyncFromGit(ctx, *repoRoot)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("同步完成: %s -> %s (tag=%s)\n  已更新: %v\n",
+		shortSHA(res.PreviousCommit), shortSHA(res.NewCommit), res.Tag, res.CopiedPaths)
+	return nil
+}
+
+func shortSHA(s string) string {
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
 }
 
 func cmdConfig(args []string) error {
