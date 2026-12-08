@@ -12,9 +12,10 @@
 ## ✨ 相对原版的核心优化
 
 1. **C/S 解耦 + 桌面本地托管，覆盖五端与浏览器**
-   - 客户端使用 **MyGo 纯 Go Native UI（GPU 绘制、零 WebView、无 CGO）** 编写，自适应桌面宽屏（侧边栏 + 系统托盘）与移动端窄屏（底部导航栏），同源编译支持 **Windows / macOS / Linux / Android / iOS / WebAssembly**。
-   - 音频播放采用 MyGo 内置跨平台 `mygo/audio`，支持实时流式 PCM 试听与作品回放。
-   - 桌面端自动内嵌/托管本地服务端与推理进程；移动端与远程桌面端作为轻量客户端直连局域网或 HTTPS 服务端。
+   - 客户端使用 **MyGo 纯 Go Native UI（GPU 绘制、零 WebView、无 CGO）** 编写，自适应桌面宽屏（侧边栏 + 系统托盘、平台原生 CJK 字体、自动亮暗主题）与移动端窄屏（底部导航栏），同源编译支持 **Windows / macOS / Linux / Android / iOS / WebAssembly**。
+   - 音频播放采用 MyGo 内置跨平台 `mygo/audio`，支持实时流式 PCM 试听、作品回放与原生保存对话框导出。
+   - 桌面端自动内嵌/托管本地服务端与推理进程，支持 Windows 单实例防多开（自动唤起已有窗口）；默认数据目录遵循系统 AppData 规范（Windows `%LocalAppData%\Siyin-Next`、macOS `~/Library/Application Support/Siyin-Next`、Linux `~/.local/share/siyin-next`），在可执行文件同级放置 `portable.flag` 可切换便携模式（`<exeDir>/data`），亦可通过 `SIYIN_APP_ROOT` 覆盖。
+   - 内置一键下载运行时并支持自定义镜像前缀 / HTTP 代理加速（如 `https://ghfast.top/`、`http://127.0.0.1:7890`），Bot 向导集成 Windows 防火墙一键放行局域网规则（附可复制管理员 PowerShell 命令回退）。
 2. **Go 统一重写控制面 + 单文件跨平台 CLI (`siyin`)**
    - 网关、SQLite 作品库、进程托管、双模 MCP 与 CLI 统一为纯 Go 代码（仅保留 `gsv.cpp` C++ 引擎与 Python `sidecar/` 文本前端）。
    - 提供完整 CLI：`siyin serve / speak / mcp / tasks / status / doctor / config`，支持管道输入与终端实时流式播放。
@@ -60,7 +61,7 @@
 ### 1. 环境准备
 
 - **Go 1.27.3+**（用于编译控制面、CLI 与 MyGo Native UI）
-- **模型与推理引擎**：本仓库仅含源码与文档，不含 GGUF 模型与 `gsv_server` 二进制；如果已有原版祀音安装目录，可直接复用其 `app/models`、`app/engine`、`app/tools/ffmpeg`，通过 `--app-root` 或 `SIYIN_APP_ROOT` 指向即可。详见 [docs/MODEL_AND_RUNTIME.md](docs/MODEL_AND_RUNTIME.md)。
+- **模型与推理引擎**：本仓库仅含源码与文档，不含 GGUF 模型与 `gsv_server` 二进制；Windows 可在桌面端内一键安装（支持镜像前缀/代理）或运行 `siyin setup`；macOS / Linux 可使用 [`scripts/setup-unix.sh`](scripts/setup-unix.sh) 辅助检查环境与下载模型；已有原版祀音目录可通过 `--app-root` 或 `SIYIN_APP_ROOT` 直接复用。详见 [docs/MODEL_AND_RUNTIME.md](docs/MODEL_AND_RUNTIME.md)。
 
 ### 2. 编译 CLI 与桌面客户端
 
@@ -70,6 +71,12 @@ go build -o bin/siyin ./cmd/siyin
 
 # 编译 MyGo 纯 Go Native UI 桌面端（Windows / macOS / Linux 自动匹配当前系统）
 go build -o bin/siyin-app ./cmd/siyin-app
+```
+
+Windows 下推荐使用内置打包脚本生成**无黑框且带祀音图标**的 GUI 可执行文件（纯 Go `scripts/gen_winres.go` 生成 `.syso`，零外部依赖）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 ```
 
 ### 3. 启动服务与 CLI 使用
@@ -131,21 +138,42 @@ mygo build -platform ios
 mygo build -platform android
 ```
 
+推送 `v*` 标签将自动触发 [`.github/workflows/release.yml`](.github/workflows/release.yml) 执行全量测试、多平台交叉编译（含 Windows `-H=windowsgui` 图标嵌入）、生成 `SHA256SUMS.txt` 并发布 GitHub Release。
+
+---
+
+## ⚡ 实测性能基准（RTX 4070 Vulkan E2E）
+
+基于真实上游 `Arutoria2024/Siyin` v1.1.0 便携运行时（`ggml_vulkan` / NVIDIA GeForce RTX 4070，默认 `voice=si`、`speed=0.88`、开启 FFmpeg BreathGuard+EQ 后处理）端到端实测：
+
+| 场景 / 接口 | 耗时 (TTFB / Total) | 输出规格 | 实测 RTF |
+|---|---|---|---|
+| 引擎冷启动 (`/v1/health` `ok: true`) | **3.75 s** | 显存增量 ~2.2 GB | — |
+| OpenAI `POST /v1/audio/speech` (中英混合 WAV，热态) | **1,091 / 1,092 ms** | 24kHz mono WAV (7.82 s) | **0.140** (~7.1× RT) |
+| OpenAI `POST /v1/audio/speech` (中英混合 MP3，热态) | **1,169 / 1,169 ms** | 24kHz 160kbps MP3 (7.87 s) | **0.149** (~6.7× RT) |
+| GPT-SoVITS v2 `GET /tts` (WAV) | **851 / 851 ms** | 24kHz mono WAV (6.38 s) | **0.133** (~7.5× RT) |
+| Streamable HTTP MCP `POST /mcp` (`tts_speak`) | **769 ms** (含 174 ms 后处理) | 24kHz mono WAV (5.88 s) | **0.131** (~7.6× RT) |
+
 ---
 
 ## 🧪 运行测试
 
 ```bash
-go test -v ./...
+go test -count=1 ./...
 ```
 
-测试覆盖：
+测试覆盖全部 11 个核心包：
 - `internal/audio`：48k→24k 抗混叠 FIR 滤波衰减验证（>55dB 阻带抑制）、WAV 往返、后处理参数边界校验
 - `internal/auth`：多 Token 角色分级、吊销、`X-Forwarded-For` 可信代理防伪造
-- `internal/config`：原版 `config.json` 迁移与 `@APP_ROOT@` 解析、端口冲突校验
+- `internal/client`：`siyin://` 连接码编解码、`LivePCMDecoder` 流式播放与 Bot 连通性检测
+- `internal/config`：原版 `config.json` 迁移、`@APP_ROOT@` 解析、跨平台 AppData/`portable.flag`/`sidecar/` 定位、本地 Token 自动同步与端口冲突校验
+- `internal/gateway`：OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`、原生流式、局域网越权拦截（403）、防火墙/镜像参数管理接口、HTTP MCP 与 SQLite 作品库全流程
+- `internal/mcp`：stdio + Streamable HTTP 双模 JSON-RPC 生命周期、7 工具注册与 admin 权限隔离
+- `internal/runtime`：分卷 ZIP 下载、SHA-256 校验与损坏清理、HTTP Range 断点续传、镜像前缀/代理安全校验、`sidecar/` 与捆绑 FFmpeg 诊断及防火墙规则辅助
 - `internal/tts`：中英混合不断词分段、流水线有序输出与奇数字节对齐
-- `internal/gateway`：OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`、原生流式、局域网越权拦截（403）、HTTP MCP 与 SQLite 作品库全流程
-- `internal/uiapp`：MyGo `ui.NewTester` 无头桌面/移动端响应式交互测试
+- `internal/uiapp`：MyGo `ui.NewTester` 无头桌面（1280×840）/移动端（390×844）响应式交互、导出保存对话框、镜像/代理表单与防火墙按钮测试
+- `internal/upstream`：上游更新检测与安全路径同步
+- `internal/workbench`：长文切分、异步合成、取消与断点续合、WAV 导入、波形峰谷与非阻塞导出
 
 ---
 

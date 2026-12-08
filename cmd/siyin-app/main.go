@@ -17,11 +17,11 @@ func main() {
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "祀音 · Siyin-Next",
-			Width:           1180,
-			Height:          820,
+			Width:           1280,
+			Height:          840,
 			MinWidth:        360,
-			MinHeight:       600,
-			BackgroundColor: "light-dark(#F4F3EC, #131817)",
+			MinHeight:       620,
+			BackgroundColor: "light-dark(#F1F4EE, #0F1514)",
 			Content:         ui.View(app.View),
 		})
 		host.attachWindow(win)

@@ -150,6 +150,84 @@ func (a *App) buildBotWizard(ctx *ui.Context, narrow bool) {
 						}
 						return fmt.Sprintf("检测到本机局域网 IP：%s（网卡 %s）→ 已自动填入下方配置", ips[0].Address, ips[0].Interface)
 					}).Style(stSmall)
+
+					// Windows Firewall status, 1-click UAC rule setup, and copyable admin PowerShell fallback
+					ui.Show(func() bool { return a.network.Get().Firewall.State != "unsupported" }, func() {
+						ui.Divider()
+						ui.Row().Style(stRowC).Children(func() {
+							ui.Text(func() string {
+								n := a.network.Get()
+								fw := n.Firewall
+								port := fw.Port
+								if port <= 0 {
+									port = n.Port
+								}
+								if port <= 0 {
+									port = 9890
+								}
+								if fw.State == "allowed" || fw.Enabled {
+									return fmt.Sprintf("Windows 防火墙：Allowed（已放行局域网 TCP 端口 %d）", port)
+								}
+								return fmt.Sprintf("Windows 防火墙：未放行（端口 %d，跨设备访问前需放行）", port)
+							}).Style(s.Dynamic(func() s.Attr {
+								fw := a.network.Get().Firewall
+								if fw.State == "allowed" || fw.Enabled {
+									return s.Of(stSuccess, s.Grow(1))
+								}
+								return s.Of(stWarn, s.Grow(1))
+							}))
+							ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
+								ui.Button(func() string {
+									fw := a.network.Get().Firewall
+									if fw.State == "allowed" || fw.Enabled {
+										return "移除防火墙规则"
+									}
+									return "一键配置防火墙"
+								}).OnClick(func() {
+									cur := a.network.Peek().Firewall
+									enable := !(cur.State == "allowed" || cur.Enabled)
+									if enable {
+										a.notice.Set("正在请求管理员权限配置 Windows 防火墙（仅放行局域网 LocalSubnet）…")
+									} else {
+										a.notice.Set("正在移除 Windows 防火墙局域网放行规则…")
+									}
+									go func() {
+										fw, err := a.getClient().ApplyFirewall(context.Background(), enable)
+										ctx.Post(func() {
+											if err != nil {
+												a.notice.Set("配置防火墙失败：" + err.Error())
+												return
+											}
+											n := a.network.Peek()
+											n.Firewall = fw
+											a.network.Set(n)
+											if fw.State == "allowed" || fw.Enabled {
+												a.notice.Set("Windows 防火墙已放行局域网入站访问")
+											} else if fw.Message != "" {
+												a.notice.Set(fw.Message)
+											} else {
+												a.notice.Set("已更新 Windows 防火墙状态")
+											}
+										})
+										a.refreshAsync(ctx)
+									}()
+								})
+							})
+						})
+
+						ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
+							ui.Row().Style(stRowC).Children(func() {
+								ui.Text("管理员 PowerShell 手动放行命令（备选）：").Style(s.Of(stSmall, s.Grow(1)))
+								ui.Button("复制命令").Label("复制防火墙 PowerShell 命令").OnClick(func() {
+									ctx.WriteClipboard(a.effectiveFirewallCommand())
+									a.notice.Set("已复制管理员 PowerShell 防火墙放行命令")
+								})
+							})
+							ui.Column().Style(stCodeBox).Children(func() {
+								ui.Text(a.effectiveFirewallCommand).Style(stSmall)
+							})
+						})
+					})
 				})
 			})
 
@@ -277,6 +355,21 @@ func (a *App) effectiveBotBaseURL() string {
 		return fmt.Sprintf("http://<你的电脑局域网IP>:%d", port)
 	}
 	return a.baseURLSig.Get()
+}
+
+func (a *App) effectiveFirewallCommand() string {
+	n := a.network.Get()
+	if cmd := strings.TrimSpace(n.Firewall.Command); cmd != "" {
+		return cmd
+	}
+	port := n.Firewall.Port
+	if port <= 0 {
+		port = n.Port
+	}
+	if port <= 0 {
+		port = 9890
+	}
+	return fmt.Sprintf("New-NetFirewallRule -DisplayName '祀音 Next - 局域网 API' -Direction Inbound -Action Allow -Protocol TCP -LocalPort %d -RemoteAddress LocalSubnet", port)
 }
 
 func (a *App) effectiveBotToken() string {

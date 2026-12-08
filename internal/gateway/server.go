@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Arutoria2024/Siyin-Next/internal/api"
 	"github.com/Arutoria2024/Siyin-Next/internal/audio"
 	"github.com/Arutoria2024/Siyin-Next/internal/auth"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
@@ -1238,13 +1239,19 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			listening := s.lanHTTP != nil
 			lanErr := s.lanErr
 			s.mu.RUnlock()
+			port := cfg.Network.LANPort
+			if port == 0 {
+				port = 9890
+			}
+			forceFW := r.URL.Query().Get("refresh_firewall") == "1" || r.URL.Query().Get("force") == "1"
 			writeJSON(w, http.StatusOK, map[string]any{
 				"enabled":         cfg.Network.LANEnabled,
-				"port":            cfg.Network.LANPort,
+				"port":            port,
 				"listening":       listening,
 				"error":           lanErr,
 				"trusted_proxies": cfg.Network.TrustedProxies,
 				"tls_enabled":     cfg.Network.TLSCert != "" && cfg.Network.TLSKey != "",
+				"firewall":        runtime.GetFirewallStatus(port, forceFW),
 			})
 			return
 		}
@@ -1289,6 +1296,56 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "enabled": body.Enabled, "port": body.Port})
 			return
 		}
+
+	case "/api/v1/admin/network/firewall":
+		cfg := s.config()
+		defaultPort := cfg.Network.LANPort
+		if defaultPort == 0 {
+			defaultPort = 9890
+		}
+		if r.Method == http.MethodGet {
+			port := defaultPort
+			if qp := strings.TrimSpace(r.URL.Query().Get("port")); qp != "" {
+				if p, err := strconv.Atoi(qp); err == nil && config.ValidateLANPort(p) == nil {
+					port = p
+				}
+			}
+			writeJSON(w, http.StatusOK, runtime.GetFirewallStatus(port, true))
+			return
+		}
+		if r.Method == http.MethodPost {
+			var body struct {
+				Enabled bool `json:"enabled"`
+				Port    int  `json:"port,omitempty"`
+			}
+			if r.Body != nil {
+				if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+					writeErr(w, http.StatusBadRequest, "invalid JSON")
+					return
+				}
+			}
+			port := body.Port
+			if port == 0 {
+				port = defaultPort
+			}
+			if err := config.ValidateLANPort(port); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			st, err := runtime.ApplyFirewall(body.Enabled, port)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":    err.Error(),
+					"code":     http.StatusBadRequest,
+					"firewall": st,
+				})
+				return
+			}
+			writeJSON(w, http.StatusOK, st)
+			return
+		}
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
 
 	case "/api/v1/admin/service/start":
 		if r.Method != http.MethodPost {
@@ -1419,7 +1476,14 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == http.MethodPost {
-			err := s.installer.StartDownload(func() {
+			var opts api.InstallOptions
+			if r.Body != nil {
+				if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&opts); err != nil && !errors.Is(err, io.EOF) {
+					writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+					return
+				}
+			}
+			err := s.installer.StartDownloadWithOptions(opts, func() {
 				s.mu.Lock()
 				s.cfg.ResolvePaths(s.cfg.AppRoot)
 				s.cfg.DiscoverUpstreamVoices(s.cfg.AppRoot)

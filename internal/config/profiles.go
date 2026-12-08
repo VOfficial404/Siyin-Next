@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ClientProfile stores a saved server connection for the CLI and MyGo client app.
@@ -125,4 +126,58 @@ func (s *ClientStore) Remove(name string) bool {
 		}
 	}
 	return false
+}
+
+// EnsureLocalToken synchronizes the 'local' profile with the active local
+// gateway URL and admin token so desktop startup never hits stale 401 errors.
+// It returns true if the store was modified.
+func (s *ClientStore) EnsureLocalToken(baseURL, token string) bool {
+	if s == nil {
+		return false
+	}
+	baseURL = strings.TrimSpace(baseURL)
+	token = strings.TrimSpace(token)
+	if baseURL == "" && token == "" {
+		return false
+	}
+	idx := -1
+	for i := range s.Profiles {
+		if s.Profiles[i].Name == "local" {
+			idx = i
+			break
+		}
+		if idx < 0 && s.Profiles[i].IsLocal {
+			idx = i
+		}
+	}
+	if idx >= 0 {
+		changed := false
+		if baseURL != "" && s.Profiles[idx].BaseURL != baseURL {
+			s.Profiles[idx].BaseURL = baseURL
+			changed = true
+		}
+		if token != "" && s.Profiles[idx].Token != token {
+			s.Profiles[idx].Token = token
+			changed = true
+		}
+		if !s.Profiles[idx].IsLocal {
+			s.Profiles[idx].IsLocal = true
+			changed = true
+		}
+		return changed
+	}
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1:9881"
+	}
+	s.Profiles = append([]ClientProfile{{
+		Name:    "local",
+		BaseURL: baseURL,
+		Token:   token,
+		Voice:   "si",
+		IsLocal: true,
+	}}, s.Profiles...)
+	if s.Active == "" {
+		s.Active = "local"
+	}
+	return true
 }

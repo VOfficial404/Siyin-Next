@@ -105,3 +105,19 @@ type LocalIPInfo struct {
 	Interface string `json:"interface"`
 	Address   string `json:"address"`
 }
+
+// FirewallStatus describes the host OS firewall rule state for the LAN gateway port.
+type FirewallStatus struct {
+	State    string `json:"state"`               // allowed / disabled / missing / unknown / unsupported
+	Enabled  bool   `json:"enabled"`             // true when rule exists, is enabled, and allows LocalSubnet TCP on Port
+	Port     int    `json:"port"`                // LAN port evaluated
+	RuleName string `json:"rule_name,omitempty"` // e.g. SiYinNext-LAN-<hash>
+	Command  string `json:"command,omitempty"`   // copyable admin PowerShell command
+	Message  string `json:"message,omitempty"`   // human-readable status detail
+}
+
+// InstallOptions configures optional mirror prefix and/or proxy URL for runtime downloads.
+type InstallOptions struct {
+	MirrorPrefix string `json:"mirror_prefix,omitempty"` // e.g. https://ghfast.top/
+	ProxyURL     string `json:"proxy_url,omitempty"`     // e.g. http://127.0.0.1:7890
+}

@@ -66,12 +66,13 @@ type TokenSummary struct {
 
 // NetworkStatus mirrors GET /api/v1/admin/network.
 type NetworkStatus struct {
-	Enabled        bool     `json:"enabled"`
-	Port           int      `json:"port"`
-	Listening      bool     `json:"listening"`
-	Error          string   `json:"error"`
-	TrustedProxies []string `json:"trusted_proxies"`
-	TLSEnabled     bool     `json:"tls_enabled"`
+	Enabled        bool               `json:"enabled"`
+	Port           int                `json:"port"`
+	Listening      bool               `json:"listening"`
+	Error          string             `json:"error"`
+	TrustedProxies []string           `json:"trusted_proxies"`
+	TLSEnabled     bool               `json:"tls_enabled"`
+	Firewall       api.FirewallStatus `json:"firewall"`
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, in any, out any) error {
@@ -356,6 +357,16 @@ func (c *Client) SetNetwork(ctx context.Context, enabled bool, port int, trusted
 	return c.doJSON(ctx, http.MethodPost, "/api/v1/admin/network", body, nil)
 }
 
+func (c *Client) GetFirewall(ctx context.Context) (api.FirewallStatus, error) {
+	var out api.FirewallStatus
+	return out, c.doJSON(ctx, http.MethodGet, "/api/v1/admin/network/firewall", nil, &out)
+}
+
+func (c *Client) ApplyFirewall(ctx context.Context, enabled bool) (api.FirewallStatus, error) {
+	var out api.FirewallStatus
+	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/network/firewall", map[string]any{"enabled": enabled}, &out)
+}
+
 func (c *Client) StartService(ctx context.Context) error {
 	return c.doJSON(ctx, http.MethodPost, "/api/v1/admin/service/start", map[string]any{}, nil)
 }
@@ -421,8 +432,12 @@ func (c *Client) RescanVoices(ctx context.Context) (int, []string, error) {
 }
 
 func (c *Client) StartRuntimeInstall(ctx context.Context) (api.InstallProgress, error) {
+	return c.StartRuntimeInstallWithOptions(ctx, api.InstallOptions{})
+}
+
+func (c *Client) StartRuntimeInstallWithOptions(ctx context.Context, opts api.InstallOptions) (api.InstallProgress, error) {
 	var out api.InstallProgress
-	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/runtime/install", map[string]any{}, &out)
+	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/runtime/install", opts, &out)
 }
 
 func (c *Client) CancelRuntimeInstall(ctx context.Context) error {

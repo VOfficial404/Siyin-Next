@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -28,17 +29,20 @@ const upstreamReleaseAPI = "https://api.github.com/repos/Arutoria2024/Siyin/rele
 // Installer handles one-click download, SHA-256 verification, split-zip assembly,
 // and extraction of the upstream Arutoria2024/Siyin portable runtime (engine + models + python + ffmpeg).
 type Installer struct {
-	mu       sync.RWMutex
-	mgr      *Manager
-	progress api.InstallProgress
-	cancel   context.CancelFunc
+	mu              sync.RWMutex
+	mgr             *Manager
+	progress        api.InstallProgress
+	cancel          context.CancelFunc
+	releaseAPI      string
+	allowNonWindows bool
 }
 
 // NewInstaller binds an Installer to a runtime Manager.
 func NewInstaller(mgr *Manager) *Installer {
 	ins := &Installer{
-		mgr:      mgr,
-		progress: api.InstallProgress{Phase: "idle"},
+		mgr:        mgr,
+		progress:   api.InstallProgress{Phase: "idle"},
+		releaseAPI: upstreamReleaseAPI,
 	}
 	ins.refreshReady()
 	return ins
@@ -79,8 +83,100 @@ func (ins *Installer) refreshReady() {
 	ins.mu.Unlock()
 }
 
+// ValidateInstallOptions validates and normalizes optional mirror prefix and proxy URL.
+func ValidateInstallOptions(opts api.InstallOptions) (api.InstallOptions, error) {
+	if strings.ContainsAny(opts.MirrorPrefix, "\r\n") {
+		return api.InstallOptions{}, errors.New("镜像前缀不能包含换行字符")
+	}
+	if strings.ContainsAny(opts.ProxyURL, "\r\n") {
+		return api.InstallOptions{}, errors.New("代理地址不能包含换行字符")
+	}
+	out := api.InstallOptions{
+		MirrorPrefix: strings.TrimSpace(opts.MirrorPrefix),
+		ProxyURL:     strings.TrimSpace(opts.ProxyURL),
+	}
+	if out.MirrorPrefix != "" {
+		if strings.ContainsAny(out.MirrorPrefix, " \t\r\n") {
+			return api.InstallOptions{}, errors.New("镜像前缀不能包含空白或换行字符")
+		}
+		u, err := url.Parse(out.MirrorPrefix)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "" {
+			return api.InstallOptions{}, fmt.Errorf("无效镜像前缀 %q（需为 http:// 或 https:// 开头的完整地址，如 https://ghfast.top/）", out.MirrorPrefix)
+		}
+		if u.RawQuery != "" || u.Fragment != "" {
+			return api.InstallOptions{}, fmt.Errorf("镜像前缀不能包含查询参数或锚点：%q", out.MirrorPrefix)
+		}
+		out.MirrorPrefix = strings.TrimRight(out.MirrorPrefix, "/") + "/"
+	}
+	if out.ProxyURL != "" {
+		if strings.ContainsAny(out.ProxyURL, " \t\r\n") {
+			return api.InstallOptions{}, errors.New("代理地址不能包含空白或换行字符")
+		}
+		u, err := url.Parse(out.ProxyURL)
+		switch {
+		case err != nil, u.Host == "", u.Opaque != "":
+			return api.InstallOptions{}, fmt.Errorf("无效代理地址 %q（示例：http://127.0.0.1:7890 或 socks5://127.0.0.1:1080）", out.ProxyURL)
+		case u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" && u.Scheme != "socks5h":
+			return api.InstallOptions{}, fmt.Errorf("不支持的代理协议 %q（仅支持 http/https/socks5）", u.Scheme)
+		}
+	}
+	return out, nil
+}
+
+// RewriteDownloadURL safely applies an optional validated mirror prefix to a download URL.
+func RewriteDownloadURL(rawURL, mirrorPrefix string) (string, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Opaque != "" {
+		return "", fmt.Errorf("无效下载地址：%q", rawURL)
+	}
+	if strings.TrimSpace(mirrorPrefix) == "" {
+		return rawURL, nil
+	}
+	norm, err := ValidateInstallOptions(api.InstallOptions{MirrorPrefix: mirrorPrefix})
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(rawURL, norm.MirrorPrefix) {
+		return rawURL, nil
+	}
+	return norm.MirrorPrefix + rawURL, nil
+}
+
+func buildInstallHTTPClient(opts api.InstallOptions) (*http.Client, error) {
+	var tr *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		tr = base.Clone()
+	} else {
+		tr = &http.Transport{Proxy: http.ProxyFromEnvironment}
+	}
+	if opts.ProxyURL != "" {
+		pu, err := url.Parse(opts.ProxyURL)
+		if err != nil {
+			return nil, err
+		}
+		tr.Proxy = http.ProxyURL(pu)
+	}
+	return &http.Client{Transport: tr, Timeout: 0}, nil
+}
+
 // StartDownload launches asynchronous download & installation from upstream Release.
-func (ins *Installer) StartDownload(onComplete func()) error {
+// Optional InstallOptions may be passed as a variadic second argument, or via StartDownloadWithOptions.
+func (ins *Installer) StartDownload(onComplete func(), opts ...api.InstallOptions) error {
+	var opt api.InstallOptions
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	return ins.StartDownloadWithOptions(opt, onComplete)
+}
+
+// StartDownloadWithOptions launches asynchronous download & installation with optional mirror prefix / proxy URL.
+func (ins *Installer) StartDownloadWithOptions(opts api.InstallOptions, onComplete func()) error {
+	normOpts, err := ValidateInstallOptions(opts)
+	if err != nil {
+		return err
+	}
+
 	ins.mu.Lock()
 	if ins.progress.Active {
 		ins.mu.Unlock()
@@ -103,7 +199,7 @@ func (ins *Installer) StartDownload(onComplete func()) error {
 			ins.mu.Unlock()
 			ins.refreshReady()
 		}()
-		if err := ins.runDownload(ctx); err != nil {
+		if err := ins.runDownload(ctx, normOpts); err != nil {
 			ins.mu.Lock()
 			ins.progress.Phase = "error"
 			ins.progress.Error = err.Error()
@@ -139,8 +235,8 @@ type releaseAsset struct {
 	URL  string `json:"browser_download_url"`
 }
 
-func (ins *Installer) runDownload(ctx context.Context) error {
-	if goruntime.GOOS != "windows" {
+func (ins *Installer) runDownload(ctx context.Context, opts api.InstallOptions) error {
+	if !ins.allowNonWindows && goruntime.GOOS != "windows" {
 		return fmt.Errorf("上游官方预编译便携包目前仅提供 Windows x64；%s 请按 docs/MODEL_AND_RUNTIME.md 准备 gsv_server 或连接局域网 Windows 主机", goruntime.GOOS)
 	}
 
@@ -148,8 +244,15 @@ func (ins *Installer) runDownload(ctx context.Context) error {
 	appRoot := ins.mgr.cfg.AppRoot
 	ins.mgr.mu.Unlock()
 
-	httpClient := &http.Client{Timeout: 0}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstreamReleaseAPI, nil)
+	httpClient, err := buildInstallHTTPClient(opts)
+	if err != nil {
+		return err
+	}
+	apiURL := ins.releaseAPI
+	if apiURL == "" {
+		apiURL = upstreamReleaseAPI
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
 		return err
 	}
@@ -206,7 +309,11 @@ func (ins *Installer) runDownload(ctx context.Context) error {
 	// Optional SHA-256 manifest
 	expectedSHA := map[string]string{}
 	if shaAsset != nil {
-		if raw, err := fetchSmall(ctx, httpClient, shaAsset.URL); err == nil {
+		shaURL, rerr := RewriteDownloadURL(shaAsset.URL, opts.MirrorPrefix)
+		if rerr != nil {
+			return rerr
+		}
+		if raw, err := fetchSmall(ctx, httpClient, shaURL); err == nil {
 			sc := bufio.NewScanner(strings.NewReader(string(raw)))
 			for sc.Scan() {
 				fields := strings.Fields(sc.Text())
@@ -221,6 +328,11 @@ func (ins *Installer) runDownload(ctx context.Context) error {
 	var downloadedBefore int64
 	partPaths := make([]string, 0, len(parts))
 	for _, part := range parts {
+		dlURL, rerr := RewriteDownloadURL(part.URL, opts.MirrorPrefix)
+		if rerr != nil {
+			return rerr
+		}
+		part.URL = dlURL
 		dst := filepath.Join(cacheDir, part.Name)
 		partPaths = append(partPaths, dst)
 		if err := ins.downloadPart(ctx, httpClient, part, dst, downloadedBefore, totalSize); err != nil {
@@ -358,6 +470,16 @@ func (ins *Installer) downloadPart(ctx context.Context, cli *http.Client, part r
 			return rerr
 		}
 	}
+	done := baseDone + written
+	pct := 0.0
+	if grandTotal > 0 {
+		pct = float64(done) / float64(grandTotal) * 100
+	}
+	ins.mu.Lock()
+	ins.progress.CurrentFile = part.Name
+	ins.progress.DownloadedBytes = done
+	ins.progress.Percent = pct
+	ins.mu.Unlock()
 	return nil
 }
 

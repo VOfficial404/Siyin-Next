@@ -1,12 +1,13 @@
 # Binaries & build artifacts
 /bin/
-/dist/
+dist/
 /build/
 /release/
 *.exe
 *.dll
 *.so
 *.dylib
+*.syso
 *.ipa
 *.apk
 *.aab
@@ -25,8 +26,10 @@
 /out/
 /logs/
 /config.json
-/siyin.json
+siyin.json
+profiles.json
 *.local.json
+*.db*
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

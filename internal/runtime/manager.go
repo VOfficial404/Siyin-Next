@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Arutoria2024/Siyin-Next/internal/api"
+	"github.com/Arutoria2024/Siyin-Next/internal/audio"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
 )
 
@@ -85,12 +86,19 @@ func (m *Manager) resolvePaths(cfg *config.Config) (engineBin, modelsDir, sideca
 	}
 	sidecarDir := cfg.Paths.SidecarDir
 	if sidecarDir == "" {
-		// Support both Siyin-Next `sidecar/` and original Siyin `app/frontend/`.
-		cand := filepath.Join(root, "sidecar", "text_sidecar.py")
-		if _, err := os.Stat(cand); err == nil {
-			sidecarScript = cand
+		// Support <root>/sidecar, <root>/frontend, <exeDir>/sidecar, <exeDir>/../sidecar,
+		// and <cwd>/sidecar (for `go run ./cmd/siyin` when --app-root points elsewhere).
+		if found := config.LocateSidecarDir(root); found != "" {
+			sidecarScript = filepath.Join(found, "text_sidecar.py")
+		} else if cwd, err := os.Getwd(); err == nil {
+			cand := filepath.Join(cwd, "sidecar", "text_sidecar.py")
+			if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+				sidecarScript = cand
+			} else {
+				sidecarScript = filepath.Join(root, "sidecar", "text_sidecar.py")
+			}
 		} else {
-			sidecarScript = filepath.Join(root, "frontend", "text_sidecar.py")
+			sidecarScript = filepath.Join(root, "sidecar", "text_sidecar.py")
 		}
 	} else {
 		sidecarScript = filepath.Join(sidecarDir, "text_sidecar.py")
@@ -392,7 +400,7 @@ func (m *Manager) Doctor() []DiagnosticItem {
 		checkFile("文本前端 (text_sidecar.py)", sidecarScript),
 		checkFile("Python 运行时", pythonBin),
 	}
-	if ff, err := exec.LookPath("ffmpeg"); err == nil {
+	if ff := audio.FindFFmpeg(cfg); ff != "" {
 		items = append(items, DiagnosticItem{Name: "FFmpeg", OK: true, Detail: ff})
 	} else if cfg.Paths.FFmpegBin != "" {
 		items = append(items, checkFile("FFmpeg", cfg.Paths.FFmpegBin))

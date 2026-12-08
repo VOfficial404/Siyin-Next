@@ -25,41 +25,57 @@ import (
 	"github.com/egoist/mygo"
 )
 
+const desktopWindowTitle = "祀音 · Siyin-Next"
+
 type hostRuntime struct {
-	srv      *gateway.Server
-	wb       *workbench.Service
-	mgr      *runtime.Manager
-	tray     *mygo.Tray
-	quitting bool
+	srv          *gateway.Server
+	wb           *workbench.Service
+	mgr          *runtime.Manager
+	tray         *mygo.Tray
+	instanceLock singleInstanceLock
+	quitting     bool
 }
 
 func initHost() (*hostRuntime, uiapp.Options) {
-	appRoot := os.Getenv("SIYIN_APP_ROOT")
-	if appRoot == "" {
-		if exe, err := os.Executable(); err == nil {
-			dir := filepath.Dir(exe)
-			if _, err := os.Stat(filepath.Join(dir, "app")); err == nil {
-				appRoot = filepath.Join(dir, "app")
-			} else {
-				appRoot = dir
-			}
-		} else {
-			appRoot = "."
-		}
+	instanceLock, alreadyRunning := acquireSingleInstance(desktopWindowTitle)
+	if alreadyRunning {
+		os.Exit(0)
 	}
-	cfgPath := filepath.Join(appRoot, "services", "config.json")
-	if _, err := os.Stat(cfgPath); err != nil {
-		cfgPath = filepath.Join(appRoot, "siyin.json")
+
+	appRoot := config.ResolveAppRoot()
+	if err := os.MkdirAll(appRoot, 0o755); err != nil {
+		log.Printf("[desktop] app root mkdir warning: %v", err)
 	}
+	cfgPath := config.ResolveConfigPath(appRoot)
 	cfg, err := config.Load(cfgPath, appRoot)
 	if err != nil {
 		log.Printf("[desktop] config load warning: %v", err)
 		cfg = config.Default(appRoot)
 		cfg.EnsureBootstrap()
 	}
-	_ = config.Save(cfgPath, cfg)
+	if cfg.Paths.SidecarDir == "" || !fileExists(filepath.Join(cfg.Paths.SidecarDir, "text_sidecar.py")) {
+		if sidecarDir := config.LocateSidecarDir(appRoot); sidecarDir != "" {
+			cfg.Paths.SidecarDir = sidecarDir
+		}
+	}
+	if err := config.Save(cfgPath, cfg); err != nil {
+		log.Printf("[desktop] config save warning: %v", err)
+	}
 
-	h := &hostRuntime{}
+	storePath := config.DefaultClientStorePath()
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", cfg.Gateway.Port)
+	adminToken := cfg.PrimaryAdminToken()
+	if st, err := config.LoadClientStore(storePath, adminToken); err == nil {
+		if st.EnsureLocalToken(baseURL, adminToken) {
+			if err := config.SaveClientStore(storePath, st); err != nil {
+				log.Printf("[desktop] client store sync warning: %v", err)
+			}
+		}
+	}
+
+	h := &hostRuntime{
+		instanceLock: instanceLock,
+	}
 	mgr := runtime.NewManager(cfg)
 	synth := tts.NewSynthesizer(cfg, nil)
 	wb, err := workbench.Open(cfg, synth, mgr)
@@ -77,12 +93,17 @@ func initHost() (*hostRuntime, uiapp.Options) {
 	}
 
 	opts := uiapp.Options{
-		StorePath:      config.DefaultClientStorePath(),
-		DefaultBaseURL: fmt.Sprintf("http://127.0.0.1:%d", cfg.Gateway.Port),
-		DefaultToken:   cfg.PrimaryAdminToken(),
+		StorePath:      storePath,
+		DefaultBaseURL: baseURL,
+		DefaultToken:   adminToken,
 		DesktopHost:    true,
 	}
 	return h, opts
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 func (h *hostRuntime) attachWindow(win *mygo.Window) {
@@ -100,6 +121,9 @@ func (h *hostRuntime) attachWindow(win *mygo.Window) {
 			h.tray.Destroy()
 		}
 		h.shutdownGatewayOnly()
+		if h.instanceLock != nil {
+			h.instanceLock.Release()
+		}
 	})
 
 	menu := mygo.NewMenu([]*mygo.MenuItem{

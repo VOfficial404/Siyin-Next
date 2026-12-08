@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -60,6 +62,9 @@ type App struct {
 	player     *audio.Player
 	polling    bool
 
+	// Injectable for headless tests; defaults to mygo.Dialog.Save.
+	saveDialog func(mygo.SaveDialogOptions) (string, error)
+
 	// Navigation & appearance (defaults to automatic OS light/dark tracking!)
 	tab        *ui.Signal[tabID]
 	themeMode  *ui.Signal[int] // 0=Auto(OS), 1=Light, 2=Dark
@@ -107,12 +112,13 @@ type App struct {
 	profiles *ui.Signal[[]config.ClientProfile]
 	activePf *ui.Signal[string]
 
-	// Connection forms
-	profName    *ui.Signal[string]
-	profURL     *ui.Signal[string]
-	profToken   *ui.Signal[string]
-	connectCode *ui.Signal[string]
-	lanPortStr  *ui.Signal[string]
+	// Connection & install forms
+	profName             *ui.Signal[string]
+	profURL              *ui.Signal[string]
+	profToken            *ui.Signal[string]
+	connectCode          *ui.Signal[string]
+	lanPortStr           *ui.Signal[string]
+	installMirrorOrProxy *ui.Signal[string]
 }
 
 // New creates a reactive Siyin-Next Native UI App.
@@ -126,11 +132,29 @@ func New(opts Options) *App {
 		}
 	}
 	cur := st.Current()
-	if opts.DefaultBaseURL != "" && cur.BaseURL == "" {
-		cur.BaseURL = opts.DefaultBaseURL
-	}
-	if opts.DefaultToken != "" && cur.Token == "" {
-		cur.Token = opts.DefaultToken
+	if cur.IsLocal {
+		synced := false
+		if opts.DefaultBaseURL != "" && cur.BaseURL != opts.DefaultBaseURL {
+			cur.BaseURL = opts.DefaultBaseURL
+			synced = true
+		}
+		if opts.DefaultToken != "" && cur.Token != opts.DefaultToken {
+			cur.Token = opts.DefaultToken
+			synced = true
+		}
+		if synced {
+			st.Upsert(cur)
+			if opts.StorePath != "" {
+				_ = config.SaveClientStore(opts.StorePath, st)
+			}
+		}
+	} else {
+		if opts.DefaultBaseURL != "" && cur.BaseURL == "" {
+			cur.BaseURL = opts.DefaultBaseURL
+		}
+		if opts.DefaultToken != "" && cur.Token == "" {
+			cur.Token = opts.DefaultToken
+		}
 	}
 	profs := append([]config.ClientProfile(nil), st.Profiles...)
 
@@ -179,11 +203,12 @@ func New(opts Options) *App {
 		profiles: ui.NewSignalFunc(profs, nil),
 		activePf: ui.NewSignal(st.Active),
 
-		profName:    ui.NewSignal(cur.Name),
-		profURL:     ui.NewSignal(cur.BaseURL),
-		profToken:   ui.NewSignal(cur.Token),
-		connectCode: ui.NewSignal(""),
-		lanPortStr:  ui.NewSignal("9890"),
+		profName:             ui.NewSignal(cur.Name),
+		profURL:              ui.NewSignal(cur.BaseURL),
+		profToken:            ui.NewSignal(cur.Token),
+		connectCode:          ui.NewSignal(""),
+		lanPortStr:           ui.NewSignal("9890"),
+		installMirrorOrProxy: ui.NewSignal(""),
 	}
 }
 
@@ -520,9 +545,10 @@ func (a *App) firstRunInstallBanner(ctx *ui.Context) {
 					func() {
 						ui.Row().Style(stRowGap).Children(func() {
 							ui.PrimaryButton("一键下载引擎与模型").OnClick(func() {
+								opts := parseInstallMirrorOrProxy(a.installMirrorOrProxy.Peek())
 								a.notice.Set("正在从 GitHub 上游 Release 下载原版便携运行时包（支持断点续传）…")
 								go func() {
-									_, err := a.getClient().StartRuntimeInstall(context.Background())
+									_, err := a.getClient().StartRuntimeInstallWithOptions(context.Background(), opts)
 									if err != nil {
 										ctx.Post(func() { a.notice.Set("无法启动下载：" + err.Error()) })
 									}
@@ -533,6 +559,12 @@ func (a *App) firstRunInstallBanner(ctx *ui.Context) {
 						})
 					},
 				)
+			})
+			ui.Show(func() bool { return !a.status.Get().Install.Active }, func() {
+				ui.Row().Style(stRowC).Children(func() {
+					ui.Text("镜像 / 代理：").Style(stSmall)
+					ui.TextInput(a.installMirrorOrProxy).Placeholder("可选镜像前缀或代理，如 https://ghfast.top/ 或 http://127.0.0.1:7890").Style(stGrow)
+				})
 			})
 			ui.Show(func() bool { return a.status.Get().Install.Active }, func() {
 				ui.Meter(func() float64 {
@@ -879,7 +911,7 @@ func (a *App) taskCard(ctx *ui.Context, task api.TaskSummary) {
 				ui.Button(func() string {
 					return "导出 " + exportLabels[a.exportFmtIdx.Get()]
 				}).OnClick(func() {
-					a.exportTask(ctx, task.ID, exportFormats[a.exportFmtIdx.Peek()])
+					a.exportTask(ctx, task, exportFormats[a.exportFmtIdx.Peek()])
 				})
 			}
 			if task.State == "running" || task.State == "queued" {
@@ -1430,18 +1462,103 @@ func (a *App) playTaskAudio(ctx *ui.Context, task api.TaskSummary) {
 	}()
 }
 
-func (a *App) exportTask(ctx *ui.Context, id, format string) {
+func (a *App) exportTask(ctx *ui.Context, task api.TaskSummary, format string) {
 	cli := a.getClient()
+	saveFn := a.saveDialog
+	if saveFn == nil {
+		saveFn = mygo.Dialog.Save
+	}
+	a.notice.Set("正在生成并下载 " + strings.ToUpper(format) + " 导出文件…")
 	go func() {
-		file, err := cli.ExportTask(context.Background(), id, format)
-		ctx.Post(func() {
-			if err != nil {
-				a.notice.Set("导出失败：" + err.Error())
-			} else {
-				a.notice.Set("已生成导出文件：" + file)
-			}
+		file, err := cli.ExportTask(context.Background(), task.ID, format)
+		if err != nil {
+			ctx.Post(func() { a.notice.Set("导出失败：" + err.Error()) })
+			return
+		}
+		data, err := cli.DownloadTaskAudio(context.Background(), task.ID, file)
+		if err != nil {
+			ctx.Post(func() { a.notice.Set("下载导出文件失败：" + err.Error()) })
+			return
+		}
+		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(file)), ".")
+		if ext == "" {
+			ext = strings.ToLower(strings.TrimSpace(format))
+		}
+		if ext == "" {
+			ext = "wav"
+		}
+		base := sanitizeExportFilename(task.Title)
+		if base == "" {
+			base = sanitizeExportFilename(task.ID)
+		}
+		if base == "" {
+			base = "siyin-export"
+		}
+		savePath, err := saveFn(mygo.SaveDialogOptions{
+			Title:       "保存导出音频",
+			DefaultPath: base + "." + ext,
+			Filters: []mygo.FileFilter{
+				{Name: strings.ToUpper(ext) + " 音频文件", Extensions: []string{ext}},
+			},
+			CreateDirectories: true,
 		})
+		if err != nil {
+			ctx.Post(func() { a.notice.Set("打开保存对话框失败：" + err.Error()) })
+			return
+		}
+		if strings.TrimSpace(savePath) == "" {
+			ctx.Post(func() { a.notice.Set("已取消保存（服务端已生成：" + file + "）") })
+			return
+		}
+		if err := os.WriteFile(savePath, data, 0o644); err != nil {
+			ctx.Post(func() { a.notice.Set("写入文件失败：" + err.Error()) })
+			return
+		}
+		ctx.Post(func() { a.notice.Set("已导出并保存到：" + savePath) })
 	}()
+}
+
+func parseInstallMirrorOrProxy(raw string) api.InstallOptions {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return api.InstallOptions{}
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return api.InstallOptions{MirrorPrefix: v}
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme == "socks5" || scheme == "socks5h" {
+		return api.InstallOptions{ProxyURL: v}
+	}
+	host := strings.ToLower(u.Hostname())
+	isLoopbackOrIP := host == "localhost" || net.ParseIP(host) != nil
+	hasNoPath := u.Path == "" || u.Path == "/"
+	if (u.Port() != "" && hasNoPath && !strings.HasSuffix(v, "/")) || (isLoopbackOrIP && u.Port() != "") {
+		return api.InstallOptions{ProxyURL: v}
+	}
+	return api.InstallOptions{MirrorPrefix: v}
+}
+
+func sanitizeExportFilename(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r < 32 || r == '<' || r == '>' || r == ':' || r == '"' || r == '/' || r == '\\' || r == '|' || r == '?' || r == '*':
+			b.WriteByte('_')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	out := strings.Trim(strings.TrimSpace(b.String()), ".")
+	if len([]rune(out)) > 80 {
+		out = string([]rune(out)[:80])
+	}
+	return out
 }
 
 func stateLabel(st string) string {

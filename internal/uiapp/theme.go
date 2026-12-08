@@ -1,10 +1,24 @@
 package uiapp
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// platformFontFamily returns a crisp native CJK UI font for the current OS.
+func platformFontFamily() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "Microsoft YaHei UI"
+	case "darwin":
+		return "PingFang SC"
+	default:
+		return ""
+	}
+}
 
 // ThemeMode selects automatic OS appearance tracking or an explicit override.
 type ThemeMode int
@@ -37,20 +51,21 @@ func InkLightTheme() *ui.Theme {
 	t.Focus = s.RGBA(67, 122, 108, 0.55)
 	t.Radius = 11
 	t.Spacing = 4
+	t.Font = platformFontFamily()
 	return t
 }
 
 // InkDarkTheme renders Siyin's pine-smoke slate & luminous jade night palette.
 func InkDarkTheme() *ui.Theme {
 	t := ui.DarkTheme()
-	t.Background = s.Hex("#111716")
-	t.Surface = s.Hex("#18211F")
-	t.SurfaceHover = s.Hex("#202C29")
-	t.SurfacePressed = s.Hex("#273632")
-	t.Border = s.Hex("#2A3834")
-	t.BorderStrong = s.Hex("#3C504A")
-	t.Text = s.Hex("#EAF0EC")
-	t.TextMuted = s.Hex("#8FA399")
+	t.Background = s.Hex("#0F1514")
+	t.Surface = s.Hex("#1A2422")
+	t.SurfaceHover = s.Hex("#23312E")
+	t.SurfacePressed = s.Hex("#2C3D39")
+	t.Border = s.Hex("#32443F")
+	t.BorderStrong = s.Hex("#49635B")
+	t.Text = s.Hex("#EEF3F0")
+	t.TextMuted = s.Hex("#9CB0A6")
 	t.Accent = s.Hex("#63B09B")
 	t.AccentHover = s.Hex("#76C0AC")
 	t.AccentPressed = s.Hex("#4F9884")
@@ -62,6 +77,7 @@ func InkDarkTheme() *ui.Theme {
 	t.Focus = s.RGBA(99, 176, 155, 0.55)
 	t.Radius = 11
 	t.Spacing = 4
+	t.Font = platformFontFamily()
 	return t
 }
 
