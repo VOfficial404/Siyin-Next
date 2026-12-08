@@ -26,8 +26,8 @@ type tabID int
 const (
 	tabStudio tabID = iota
 	tabLibrary
+	tabBot
 	tabMonitor
-	tabConnect
 )
 
 // Options configures a Siyin Native UI workbench instance.
@@ -37,11 +37,12 @@ type Options struct {
 	DefaultToken   string
 	DesktopHost    bool
 	DisablePolling bool // true in deterministic headless UI tests
+	SetThemeSource func(mygo.ThemeSource)
 }
 
 var (
 	langOptions   = []string{"auto", "zh", "en", "ja", "ko"}
-	langLabels    = []string{"中英混合", "中文", "英文", "日语", "韩语"}
+	langLabels    = []string{"混合", "中文", "英文", "日", "韩"}
 	exportFormats = []string{"wav", "mp3", "opus", "flac", "m4a", "pcm"}
 	exportLabels  = []string{"WAV", "MP3", "Opus", "FLAC", "M4A", "PCM"}
 )
@@ -59,9 +60,9 @@ type App struct {
 	player     *audio.Player
 	polling    bool
 
-	// Reactive UI state
+	// Navigation & appearance (defaults to automatic OS light/dark tracking!)
 	tab        *ui.Signal[tabID]
-	dark       *ui.Signal[bool]
+	themeMode  *ui.Signal[int] // 0=Auto(OS), 1=Light, 2=Dark
 	connected  *ui.Signal[bool]
 	connErr    *ui.Signal[string]
 	notice     *ui.Signal[string]
@@ -76,13 +77,26 @@ type App struct {
 	speed       *ui.Signal[float64]
 	srIdx       *ui.Signal[int]
 	postprocess *ui.Signal[bool]
+
+	// Persistent bottom player dock state
 	streaming   *ui.Signal[bool]
+	nowTitle    *ui.Signal[string]
+	nowSubtitle *ui.Signal[string]
+	volume      *ui.Signal[float64]
 
 	// Library & waveform detail state
 	exportFmtIdx *ui.Signal[int]
 	selectedID   *ui.Signal[string]
 	selectedText *ui.Signal[string]
 	waveform     *ui.Signal[[]float64]
+
+	// Bot wizard state
+	botChoice    *ui.Signal[botTarget]
+	botScopeIdx  *ui.Signal[int] // 0=local 127.0.0.1, 1=LAN/Docker
+	botToken     *ui.Signal[string]
+	botTestOK    *ui.Signal[bool]
+	botTestMsg   *ui.Signal[string]
+	showAdvanced *ui.Signal[bool]
 
 	// Server snapshots
 	status   *ui.Signal[client.WorkbenchStatus]
@@ -93,19 +107,18 @@ type App struct {
 	profiles *ui.Signal[[]config.ClientProfile]
 	activePf *ui.Signal[string]
 
-	// Connection, pairing code & token forms
+	// Connection forms
 	profName    *ui.Signal[string]
 	profURL     *ui.Signal[string]
 	profToken   *ui.Signal[string]
 	connectCode *ui.Signal[string]
-	newTokName  *ui.Signal[string]
-	newTokRole  *ui.Signal[int]
-	createdTok  *ui.Signal[string]
 	lanPortStr  *ui.Signal[string]
 }
 
 // New creates a reactive Siyin-Next Native UI App.
 func New(opts Options) *App {
+	loadAssets()
+
 	st := config.DefaultClientStore(opts.DefaultToken)
 	if opts.StorePath != "" {
 		if loaded, err := config.LoadClientStore(opts.StorePath, opts.DefaultToken); err == nil {
@@ -126,7 +139,7 @@ func New(opts Options) *App {
 		store:      st,
 		cli:        client.New(cur.BaseURL, cur.Token),
 		tab:        ui.NewSignal(tabStudio),
-		dark:       ui.NewSignal(false),
+		themeMode:  ui.NewSignal(int(ThemeAuto)),
 		connected:  ui.NewSignal(false),
 		connErr:    ui.NewSignal(""),
 		notice:     ui.NewSignal(""),
@@ -140,12 +153,23 @@ func New(opts Options) *App {
 		speed:       ui.NewSignal(0.88),
 		srIdx:       ui.NewSignal(0),
 		postprocess: ui.NewSignal(true),
-		streaming:   ui.NewSignal(false),
 
-		exportFmtIdx: ui.NewSignal(1), // default MP3
+		streaming:   ui.NewSignal(false),
+		nowTitle:    ui.NewSignal("等待播放"),
+		nowSubtitle: ui.NewSignal("输入文字试听，或从作品库选择"),
+		volume:      ui.NewSignal(0.9),
+
+		exportFmtIdx: ui.NewSignal(1),
 		selectedID:   ui.NewSignal(""),
 		selectedText: ui.NewSignal(""),
 		waveform:     ui.NewSignalFunc([]float64(nil), nil),
+
+		botChoice:    ui.NewSignal(botAstrBot),
+		botScopeIdx:  ui.NewSignal(0),
+		botToken:     ui.NewSignal(""),
+		botTestOK:    ui.NewSignal(false),
+		botTestMsg:   ui.NewSignal(""),
+		showAdvanced: ui.NewSignal(false),
 
 		status:   ui.NewSignalFunc(client.WorkbenchStatus{Voice: "si", Speed: 0.88, SampleRate: 24000}, nil),
 		tasks:    ui.NewSignalFunc([]api.TaskSummary(nil), nil),
@@ -159,54 +183,29 @@ func New(opts Options) *App {
 		profURL:     ui.NewSignal(cur.BaseURL),
 		profToken:   ui.NewSignal(cur.Token),
 		connectCode: ui.NewSignal(""),
-		newTokName:  ui.NewSignal("AstrBot"),
-		newTokRole:  ui.NewSignal(0),
-		createdTok:  ui.NewSignal(""),
 		lanPortStr:  ui.NewSignal("9890"),
 	}
 }
 
-// Reusable styles built on MyGo's palette tokens (automatically adapt to light/dark themes).
-var (
-	stFill       = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background))
-	stGrowFill   = s.Of(s.Grow(1), s.Height(s.Fill), s.MinWidth(0))
-	stGrow       = s.Grow(1)
-	stFullW      = s.Width(s.Fill)
-	stSidebar    = s.Of(s.Width(220), s.Height(s.Fill), s.Background(s.Palette.Surface), s.Padding(16), s.Gap(8), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border))
-	stMainCol    = s.Of(s.Grow(1), s.Height(s.Fill), s.Padding(24), s.Gap(16), s.MinWidth(0))
-	stMobHeader  = s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	stMobMain    = s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(14), s.Gap(10), s.MinHeight(0))
-	stMobBar     = s.Of(s.Width(s.Fill), s.Padding(8, 10), s.Gap(6), s.Background(s.Palette.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-	stCard       = s.Of(s.Width(s.Fill), s.Padding(16), s.Gap(12), s.Radius(12), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	stSubCard    = s.Of(s.Width(s.Fill), s.Padding(12), s.Gap(6), s.Radius(8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
-	stNoticeCard = s.Of(s.Width(s.Fill), s.Padding(10, 14), s.Gap(8), s.Radius(8), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Accent))
-	stBrand      = s.Of(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-	stH1         = s.Of(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-	stH2         = s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-	stBody       = s.Of(s.FontSize(13), s.TextColor(s.Palette.Text))
-	stMuted      = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	stSmall      = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
-	stDanger     = s.Of(s.FontSize(12), s.TextColor(s.Palette.Danger))
-	stWarn       = s.Of(s.FontSize(12), s.TextColor(s.Palette.Warning))
-	stRowCenter  = s.Of(s.Gap(8), s.Align(s.Center))
-	stRowGap     = s.Gap(8)
-	stColGap     = s.Of(s.Width(s.Fill), s.Gap(14))
-	stTextArea   = s.Of(s.Width(s.Fill), s.Height(170))
-	stNavActive  = s.Of(s.Width(s.Fill), s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
-	stNavIdle    = s.Width(s.Fill)
-)
-
-// View mounts the reactive UI tree once. Signal updates re-render only affected nodes.
+// View mounts the reactive UI tree once. OS dark/light mode is followed automatically.
 func (a *App) View() {
+	loadAssets()
 	ctx := ui.Current()
-	ctx.SetThemes(InkLightTheme(), InkDarkTheme())
-	ctx.SetTheme(InkLightTheme())
 
-	ui.Watch(a.dark.Get, func(isDark, _ bool) {
-		if isDark {
-			ctx.SetTheme(InkDarkTheme())
-		} else {
-			ctx.SetTheme(InkLightTheme())
+	// Register Siyin light & dark palettes so MyGo switches seamlessly with OS appearance!
+	applyThemeMode(ctx, ThemeMode(a.themeMode.Peek()), a.opts.SetThemeSource)
+
+	ui.Watch(a.themeMode.Get, func(m, _ int) {
+		applyThemeMode(ctx, ThemeMode(m), a.opts.SetThemeSource)
+	})
+	ui.Watch(a.volume.Get, func(v, _ float64) {
+		audio.SetVolume(v)
+	})
+
+	// Global keyboard shortcut: Ctrl/Cmd + Enter to start streaming listen
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() {
+		if a.tab.Peek() == tabStudio && strings.TrimSpace(a.text.Peek()) != "" {
+			a.startStreamListen(ctx)
 		}
 	})
 
@@ -215,7 +214,7 @@ func (a *App) View() {
 		var cancelTimer func()
 		schedule = func() {
 			a.refreshAsync(ctx)
-			cancelTimer = ctx.After(2500*time.Millisecond, schedule)
+			cancelTimer = ctx.After(2000*time.Millisecond, schedule)
 		}
 		schedule()
 		ui.OnCleanup(func() {
@@ -228,10 +227,17 @@ func (a *App) View() {
 
 	narrow := ui.NewMemo(func() bool {
 		sz := ctx.Size().Get()
-		return sz.Width > 0 && sz.Width < 760
+		return sz.Width > 0 && sz.Width < 840
 	})
 
-	ui.Box().Style(stFill).Children(func() {
+	ui.Box().Style(stRoot).Children(func() {
+		// Subtle atmospheric ink-wash mountain painting anchored at bottom-right
+		if bmpInkBackdrop != nil {
+			ui.Image(bmpInkBackdrop).Fit(ui.Cover).Style(s.Of(
+				s.Position(s.Absolute), s.Right(0), s.Bottom(0),
+				s.Width(640), s.Height(420), s.Opacity(0.16),
+			))
+		}
 		ui.Show(narrow,
 			func() { a.buildMobile(ctx) },
 			func() { a.buildDesktop(ctx) },
@@ -240,133 +246,299 @@ func (a *App) View() {
 }
 
 func (a *App) buildDesktop(ctx *ui.Context) {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
-		ui.Column().Style(stSidebar).Children(func() {
-			ui.Row().Style(stRowCenter).Children(func() {
-				ui.Text("祀音").Style(stBrand)
-				ui.Badge("v2")
+	ui.Row().Style(stFullWH).Children(func() {
+		// Left floating rail (Siyin seal + navigation + character card + auto/light/dark)
+		ui.Column().Style(stRailOuter).Children(func() {
+			// Brand seal header
+			ui.Row().Style(s.Of(s.Padding(4, 6), s.Gap(10), s.Align(s.Center))).Children(func() {
+				ui.Box().Style(stSealBox).Children(func() {
+					ui.Text("祀").Style(s.Of(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
+				})
+				ui.Column().Style(s.Gap(1)).Children(func() {
+					ui.Text("祀音").Style(s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
+					ui.Text("Siyin-Next 工作台").Style(stSmall)
+				})
 			})
-			ui.Text("Siyin-Next · 祀专用音色").Style(stSmall)
-			ui.Divider()
 
-			a.navItem(ctx, tabStudio, "语音合成")
-			a.navItem(ctx, tabLibrary, "作品库与队列")
-			a.navItem(ctx, tabMonitor, "性能监控")
-			a.navItem(ctx, tabConnect, "连接与接入")
+			// Floating navigation card
+			ui.Column().Style(stRailCard).Children(func() {
+				a.navItem(ctx, tabStudio, "语音合成", "")
+				a.navItem(ctx, tabLibrary, "作品库", "tasks")
+				a.navItem(ctx, tabBot, "接入 Bot", "向导")
+				a.navItem(ctx, tabMonitor, "性能与上游", "")
+			})
 
 			ui.Spacer()
-			a.statusCard()
-			ui.Button(func() string {
-				if a.dark.Get() {
-					return "切换浅色主题"
+
+			// Character identity pill (with embedded character.jpg!)
+			ui.Row().Style(s.Of(stRailCard, s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10))).Children(func() {
+				if bmpCharacter != nil {
+					ui.Box().Style(s.Of(s.Width(40), s.Height(40), s.Radius(20), s.Overflow(s.Clip), s.BorderWidth(1.5), s.BorderColor(s.Palette.Accent))).Children(func() {
+						ui.Image(bmpCharacter).Fit(ui.Cover).ObjectPosition(0.5, 0.2).Style(stFullWH)
+					})
 				}
-				return "切换深色主题"
-			}).Style(stFullW).OnClick(func() {
-				a.dark.Update(func(v bool) bool { return !v })
+				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
+					ui.Text(func() string { return "祀 · " + a.voice.Get() }).Style(stBold13)
+					ui.Text("GPT-SoVITS · v5turbo").Style(stSmall)
+				})
+			})
+
+			// 3-state OS-aware appearance switcher: Auto / Light / Dark
+			ui.Column().Style(s.Of(stRailCard, s.Padding(8), s.Gap(6))).Children(func() {
+				ui.Text("外观（默认跟随系统）").Style(stSmall)
+				ui.Segmented(a.themeMode, "自动", "浅色", "深色").Style(stFullW)
 			})
 		})
 
-		ui.Column().Style(stMainCol).Children(func() {
-			a.noticeBanner()
-			ui.ScrollView().Style(stGrowFill).Children(func() {
-				a.buildActivePage(ctx, false)
+		// Right workspace: top status strip + scrollable body + persistent player dock
+		ui.Column().Style(stGrowFill).Children(func() {
+			a.buildTopBar(ctx)
+			ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(18, 24, 14, 24), s.Gap(12), s.MinHeight(0))).Children(func() {
+				a.noticeBanner()
+				a.firstRunInstallBanner(ctx)
+				ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
+					a.buildActivePage(ctx, false)
+				})
 			})
+			a.buildPlayerDock(ctx)
+		})
+	})
+}
+
+func (a *App) buildTopBar(ctx *ui.Context) {
+	ui.Row().Style(stTopBar).Children(func() {
+		ui.Text(func() string {
+			switch a.tab.Get() {
+			case tabStudio:
+				return "工作空间  ›  语音合成"
+			case tabLibrary:
+				return "工作空间  ›  作品库与队列"
+			case tabBot:
+				return "工作空间  ›  Bot 与跨端接入向导"
+			default:
+				return "工作空间  ›  性能监控与上游同步"
+			}
+		}).Style(stMuted)
+
+		ui.Spacer()
+
+		// Live engine status pill
+		ui.Row().Style(s.Of(s.Padding(6, 12), s.Radius(99), s.Gap(8), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))).Children(func() {
+			ui.Box().Style(s.Dynamic(func() s.Attr {
+				col := s.Palette.Danger
+				if a.connected.Get() {
+					st := a.status.Get()
+					if st.EngineOK {
+						col = s.Palette.Success
+					} else if st.Starting || st.RuntimeReady {
+						col = s.Palette.Warning
+					}
+				}
+				return s.Of(s.Width(8), s.Height(8), s.Radius(4), s.Background(col))
+			}))
+			ui.Text(func() string {
+				if !a.connected.Get() {
+					return "未连接服务端"
+				}
+				st := a.status.Get()
+				if st.EngineOK {
+					return "引擎已就绪"
+				}
+				if st.Starting {
+					return "正在加载模型…"
+				}
+				if st.RuntimeReady {
+					return "引擎待启动"
+				}
+				return "需安装模型与引擎"
+			}).Style(stBold13)
+		})
+
+		// One-click start engine right from top bar when runtime is installed but stopped
+		ui.Show(func() bool {
+			st := a.status.Get()
+			return a.connected.Get() && st.CanAdmin && st.RuntimeReady && !st.EngineOK && !st.Starting
+		}, func() {
+			ui.PrimaryButton("启动语音引擎").OnClick(func() { a.triggerStartEngine(ctx) })
 		})
 	})
 }
 
 func (a *App) buildMobile(ctx *ui.Context) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill))).Children(func() {
+	ui.Column().Style(stFullWH).Children(func() {
 		ui.Row().Style(stMobHeader).Children(func() {
-			ui.Text("祀音").Style(stBrand)
+			ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1.5), s.BorderColor(s.Palette.Accent))).Children(func() {
+				ui.Text("祀").Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
+			})
+			ui.Text("祀音").Style(s.Of(s.FontSize(17), s.FontWeight(s.Bold)))
 			ui.Badge(func() string {
 				if !a.connected.Get() {
 					return "离线"
 				}
 				if a.status.Get().EngineOK {
-					return "在线"
+					return "就绪"
 				}
 				return "待机"
 			})
 			ui.Spacer()
 			ui.Button(func() string {
-				if a.dark.Get() {
-					return "明"
+				switch ThemeMode(a.themeMode.Get()) {
+				case ThemeAuto:
+					return "自动"
+				case ThemeLightMode:
+					return "浅色"
+				default:
+					return "深色"
 				}
-				return "暗"
 			}).OnClick(func() {
-				a.dark.Update(func(v bool) bool { return !v })
+				a.themeMode.Update(func(v int) int { return (v + 1) % 3 })
 			})
 		})
 
-		ui.Column().Style(stMobMain).Children(func() {
+		ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(12), s.Gap(10), s.MinHeight(0))).Children(func() {
 			a.noticeBanner()
-			ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill))).Children(func() {
+			a.firstRunInstallBanner(ctx)
+			ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
 				a.buildActivePage(ctx, true)
 			})
+		})
+
+		ui.Show(a.streaming, func() {
+			a.buildPlayerDock(ctx)
 		})
 
 		ui.Row().Style(stMobBar).Children(func() {
 			a.mobileNavItem(ctx, tabStudio, "合成")
 			a.mobileNavItem(ctx, tabLibrary, "作品")
+			a.mobileNavItem(ctx, tabBot, "接 Bot")
 			a.mobileNavItem(ctx, tabMonitor, "监控")
-			a.mobileNavItem(ctx, tabConnect, "接入")
 		})
 	})
 }
 
-func (a *App) navItem(ctx *ui.Context, id tabID, label string) {
-	ui.Button(label).Style(s.Dynamic(func() s.Attr {
+func (a *App) navItem(ctx *ui.Context, id tabID, label, badge string) {
+	ui.Row().Style(s.Dynamic(func() s.Attr {
 		if a.tab.Get() == id {
 			return stNavActive
 		}
 		return stNavIdle
-	})).OnClick(func() {
+	})).Role(ui.RoleButton).Focusable().Label(label).OnClick(func() {
 		a.tab.Set(id)
 		if !a.opts.DisablePolling {
 			a.refreshAsync(ctx)
+		}
+	}).Children(func() {
+		ui.Text(label).Style(s.Dynamic(func() s.Attr {
+			if a.tab.Get() == id {
+				return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.TextColor(s.Palette.AccentText))
+			}
+			return s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.Grow(1), s.TextColor(s.Palette.Text))
+		}))
+		if badge == "tasks" {
+			ui.Show(func() bool { return len(a.tasks.Get()) > 0 }, func() {
+				ui.Text(func() string { return strconv.Itoa(len(a.tasks.Get())) }).Style(s.Dynamic(func() s.Attr {
+					if a.tab.Get() == id {
+						return s.Of(s.FontSize(11), s.TextColor(s.Palette.AccentText))
+					}
+					return stSmall
+				}))
+			})
+		} else if badge != "" {
+			ui.Text(badge).Style(s.Dynamic(func() s.Attr {
+				if a.tab.Get() == id {
+					return s.Of(s.FontSize(10), s.TextColor(s.Palette.AccentText))
+				}
+				return stAccent
+			}))
 		}
 	})
 }
 
 func (a *App) mobileNavItem(ctx *ui.Context, id tabID, label string) {
-	ui.Button(label).Style(s.Dynamic(func() s.Attr {
+	ui.Row().Style(s.Dynamic(func() s.Attr {
+		base := s.Of(s.Grow(1), s.Padding(8, 6), s.Radius(10), s.Justify(s.Center), s.Align(s.Center), s.Cursor(s.CursorPointer))
 		if a.tab.Get() == id {
-			return s.Of(s.Grow(1), s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
+			return s.Of(base, s.Background(s.Palette.Accent))
 		}
-		return stGrow
-	})).OnClick(func() {
+		return s.Of(base, s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border))
+	})).Role(ui.RoleButton).Focusable().Label(label).OnClick(func() {
 		a.tab.Set(id)
 		if !a.opts.DisablePolling {
 			a.refreshAsync(ctx)
 		}
-	})
-}
-
-func (a *App) statusCard() {
-	ui.Column().Style(stSubCard).Children(func() {
-		ui.Text(func() string {
-			if !a.connected.Get() {
-				return "未连接服务端"
+	}).Children(func() {
+		ui.Text(label).Style(s.Dynamic(func() s.Attr {
+			if a.tab.Get() == id {
+				return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.AccentText))
 			}
-			st := a.status.Get()
-			if st.EngineOK {
-				return "引擎就绪 · " + st.Voice
-			}
-			if st.Starting {
-				return "模型加载中…"
-			}
-			return "网关在线 · 引擎未启动"
-		}).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
-		ui.Text(a.baseURLSig).Style(stSmall)
+			return s.Of(s.FontSize(13), s.TextColor(s.Palette.Text))
+		}))
 	})
 }
 
 func (a *App) noticeBanner() {
 	ui.Show(func() bool { return a.notice.Get() != "" }, func() {
-		ui.Row().Style(stNoticeCard).Children(func() {
+		ui.Row().Style(stNoticePill).Children(func() {
 			ui.Text(a.notice).Style(s.Of(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.Text)))
 			ui.Button("关闭").OnClick(func() { a.notice.Set("") })
+		})
+	})
+}
+
+// firstRunInstallBanner guides brand-new users who have not yet downloaded the 2.8 GB upstream
+// engine/models: one-click download from Arutoria2024/Siyin Release OR attach existing folder!
+func (a *App) firstRunInstallBanner(ctx *ui.Context) {
+	show := func() bool {
+		if !a.connected.Get() {
+			return false
+		}
+		st := a.status.Get()
+		return st.CanAdmin && (!st.RuntimeReady || st.Install.Active)
+	}
+	ui.Show(show, func() {
+		ui.Column().Style(stInstallBanner).Children(func() {
+			ui.Row().Style(stRow12).Children(func() {
+				ui.Column().Style(s.Of(s.Grow(1), s.Gap(3))).Children(func() {
+					ui.Text("首次使用引导：安装「祀」推理引擎与音色模型").Style(stH2)
+					ui.Text(func() string {
+						ins := a.status.Get().Install
+						if ins.Message != "" {
+							return ins.Message
+						}
+						return "本仓库仅含轻量源码；点击右侧一键从上游 Arutoria2024/Siyin 下载官方便携包（约 2.8 GB，支持断点续传），或选择已下载的祀音目录。"
+					}).Style(stMuted)
+				})
+				ui.Show(func() bool { return a.status.Get().Install.Active },
+					func() {
+						ui.Button("取消下载").OnClick(func() {
+							go func() {
+								_ = a.getClient().CancelRuntimeInstall(context.Background())
+								a.refreshAsync(ctx)
+							}()
+						})
+					},
+					func() {
+						ui.Row().Style(stRowGap).Children(func() {
+							ui.PrimaryButton("一键下载引擎与模型").OnClick(func() {
+								a.notice.Set("正在从 GitHub 上游 Release 下载原版便携运行时包（支持断点续传）…")
+								go func() {
+									_, err := a.getClient().StartRuntimeInstall(context.Background())
+									if err != nil {
+										ctx.Post(func() { a.notice.Set("无法启动下载：" + err.Error()) })
+									}
+									a.refreshAsync(ctx)
+								}()
+							})
+							ui.Button("选择已有祀音目录").OnClick(func() { a.pickAndAttachRuntimeDir(ctx) })
+						})
+					},
+				)
+			})
+			ui.Show(func() bool { return a.status.Get().Install.Active }, func() {
+				ui.Meter(func() float64 {
+					return a.status.Get().Install.Percent / 100.0
+				}, 0, 1, nil).Style(stFullW)
+			})
 		})
 	})
 }
@@ -374,95 +546,232 @@ func (a *App) noticeBanner() {
 func (a *App) buildActivePage(ctx *ui.Context, narrow bool) {
 	ui.Show(func() bool { return a.tab.Get() == tabStudio }, func() { a.buildStudio(ctx, narrow) })
 	ui.Show(func() bool { return a.tab.Get() == tabLibrary }, func() { a.buildLibrary(ctx) })
+	ui.Show(func() bool { return a.tab.Get() == tabBot }, func() { a.buildBotWizard(ctx, narrow) })
 	ui.Show(func() bool { return a.tab.Get() == tabMonitor }, func() { a.buildMonitor(ctx) })
-	ui.Show(func() bool { return a.tab.Get() == tabConnect }, func() { a.buildConnect(ctx) })
 }
 
+// buildStudio delivers the signature Siyin Studio: Lotus Hero Banner + Left Writing Canvas + Right Voice/Settings Column.
 func (a *App) buildStudio(ctx *ui.Context, narrow bool) {
 	emptyText := func() bool { return strings.TrimSpace(a.text.Get()) == "" }
 
 	ui.Column().Style(stColGap).Children(func() {
-		ui.Column().Style(s.Gap(4)).Children(func() {
-			ui.Text("语音合成工作台").Style(stH1)
-			ui.Text("复用原仓库音色配置 · GPT-SoVITS v5turbo · 抗混叠重采样 & 实时流式试听").Style(stMuted)
+		// Hero Banner with「祀」lotus artwork & smooth gradient scrim (no hard seam!)
+		ui.Box().Style(stBannerWrap).Children(func() {
+			if bmpBanner != nil {
+				ui.Image(bmpBanner).Fit(ui.Cover).ObjectPosition(0.62, 0.32).Style(s.Of(
+					s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+				))
+			}
+			// Smooth horizontal scrim fading cleanly from Surface -> transparent over the artwork
+			scrim := ui.Box().Style(s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)))
+			scrim.Draw(func(p *ui.Painter, r ui.Rect) {
+				fadeEnd := min(r.W, float32(540))
+				const steps = 48
+				sliceW := fadeEnd / steps
+				base := ctx.Theme().Surface
+				for i := 0; i < steps; i++ {
+					t := float32(i) / float32(steps-1)
+					// Solid for first 45%, then smooth cosine ease-out to 0% alpha
+					var alpha float32
+					if t < 0.45 {
+						alpha = 0.94
+					} else {
+						u := (t - 0.45) / 0.55
+						alpha = 0.94 * (1 - u) * (1 - u)
+					}
+					c := s.RGBA(base.R, base.G, base.B, alpha)
+					x := r.X + float32(i)*sliceW
+					p.Line(x+sliceW/2, r.Y, x+sliceW/2, r.Y+r.H, sliceW+1, c)
+				}
+			})
+			ui.Column().Style(s.Of(
+				s.Position(s.Relative), s.Height(s.Fill), s.Padding(16, 24), s.Justify(s.Center), s.Gap(4),
+			)).Children(func() {
+				ui.Text("GPT-SoVITS v5turbo · 本地语音工作台").Style(stAccent)
+				ui.Text("熟悉的声音，即刻生成。").Style(s.Of(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
+				ui.Text("中英混合流式合成 · 抗混叠重采样 · 呼吸抑制与 EQ 后处理").Style(stSmall)
+			})
 		})
 
-		ui.Column().Style(stCard).Children(func() {
-			ui.Row().Style(stRowCenter).Children(func() {
-				ui.Text("合成文本").Style(stH2)
-				ui.Spacer()
-				ui.Button("导入 TXT").OnClick(func() { a.importTextFile(ctx) })
-				ui.Text(func() string {
-					return fmt.Sprintf("%d 字", len([]rune(strings.TrimSpace(a.text.Get()))))
-				}).Style(stMuted)
-			})
-			ui.TextInput(a.title).Placeholder("可选：自定义作品标题（留空自动取首句）").Style(stFullW)
-			ui.TextArea(a.text).Placeholder("在此输入中文、英文或中英混合正文，或点击右上角「导入 TXT」…").Style(stTextArea)
-
-			// Show discovered upstream voices when more than 1 is available.
-			ui.Show(func() bool { return len(a.voices.Get()) > 1 }, func() {
-				ui.Row().Style(stRowCenter).Children(func() {
-					ui.Text("音色").Style(s.Of(s.FontSize(13), s.Width(48)))
-					ui.For(a.voices, func(v string) string { return v }, func(v string) {
-						ui.Button(v).Style(s.Dynamic(func() s.Attr {
-							if a.voice.Get() == v {
-								return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
-							}
-							return s.Of()
-						})).OnClick(func() { a.voice.Set(v) })
-					})
+		// Main 2-column desktop / 1-column mobile workspace
+		if narrow {
+			a.buildStudioWriterCard(ctx, emptyText)
+			a.buildStudioSideCards(ctx)
+		} else {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16), s.Align(s.Start))).Children(func() {
+				ui.Column().Style(stGrowZero).Children(func() {
+					a.buildStudioWriterCard(ctx, emptyText)
+				})
+				ui.Column().Style(s.Of(s.Width(308), s.Gap(14))).Children(func() {
+					a.buildStudioSideCards(ctx)
 				})
 			})
+		}
+	})
+}
 
-			ui.Row().Style(stRowCenter).Children(func() {
-				ui.Text("语言").Style(s.Of(s.FontSize(13), s.Width(48)))
-				ui.Segmented(a.langIdx, langLabels...)
+func (a *App) buildStudioWriterCard(ctx *ui.Context, emptyText func() bool) {
+	ui.Column().Style(stCard).Children(func() {
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text("合成文本").Style(stH2)
+			ui.Spacer()
+			ui.Button("导入 TXT").OnClick(func() { a.importTextFile(ctx) })
+			ui.Button("清空").Disabled(emptyText).OnClick(func() {
+				a.text.Set("")
+				a.title.Set("")
 			})
-			ui.Row().Style(stRowCenter).Children(func() {
-				ui.Text("语速").Style(s.Of(s.FontSize(13), s.Width(48)))
-				ui.StepSlider(a.speed, 0.60, 1.20, 0.02).Style(stGrow)
-				ui.Text(func() string { return fmt.Sprintf("%.2fx", a.speed.Get()) }).Style(s.Of(s.FontSize(13), s.Width(48)))
-			})
-			ui.Row().Style(stRowCenter).Children(func() {
-				ui.Text("采样率").Style(s.Of(s.FontSize(13), s.Width(48)))
-				ui.Segmented(a.srIdx, "24 kHz", "48 kHz")
-			})
-			ui.Checkbox(a.postprocess, "成品自动执行呼吸音抑制与 EQ 后处理（保留原声母版）")
+		})
 
-			ui.Divider()
-			ui.Row().Style(stRowGap).Children(func() {
-				ui.Show(a.streaming,
-					func() {
-						ui.Button("停止试听").OnClick(func() { a.stopPlayback() })
-					},
-					func() {
-						ui.PrimaryButton("实时流式试听").Disabled(emptyText).OnClick(func() {
-							a.startStreamListen(ctx)
-						})
-					},
-				)
-				ui.Button("加入作品库队列").Disabled(emptyText).OnClick(func() {
-					a.submitTask(ctx)
+		ui.TextInput(a.title).Placeholder("作品标题（可选，留空自动按首句命名）").Style(stFullW)
+		ui.TextArea(a.text).Placeholder("在这里输入或粘贴需要合成的文字… 支持中文、英文及中英混合，长文将自动分段流式合成。").Style(s.Of(s.Width(s.Fill), s.Height(210)))
+
+		// Quick sample phrases for zero-friction first audition
+		ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Wrap(true))).Children(func() {
+			ui.Text("快捷试听：").Style(stSmall)
+			for _, sample := range []struct{ label, txt string }{
+				{"中文问候", "你好，我是祀，欢迎来到本地语音工作台。"},
+				{"中英混合", "Hello，今天的工作台状态很稳定，随时可以开始合成。"},
+			} {
+				sp := sample
+				ui.Button(sp.label).OnClick(func() {
+					a.text.Set(sp.txt)
 				})
-				if !narrow {
-					ui.Spacer()
-					ui.Button("清空").Disabled(emptyText).OnClick(func() {
-						a.text.Set("")
-						a.title.Set("")
+			}
+		})
+
+		ui.Divider()
+
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text(func() string {
+				n := len([]rune(strings.TrimSpace(a.text.Get())))
+				est := float64(n) / 4.5
+				return fmt.Sprintf("%d 字 · 预计 %.1f 秒  ·  Ctrl+Enter 试听", n, est)
+			}).Style(s.Of(stSmall, s.Grow(1)))
+
+			ui.Show(a.streaming,
+				func() {
+					ui.Button("停止播放").OnClick(func() { a.stopPlayback() })
+				},
+				func() {
+					ui.Button("实时流式试听").Disabled(emptyText).OnClick(func() {
+						a.startStreamListen(ctx)
 					})
-				}
+				},
+			)
+			ui.PrimaryButton("开始合成").Disabled(emptyText).OnClick(func() {
+				a.submitTask(ctx)
 			})
 		})
 	})
 }
 
+func (a *App) buildStudioSideCards(ctx *ui.Context) {
+	// 1. Character Voice Card (with「祀」character.jpg centered cleanly on her eyes!)
+	ui.Column().Style(s.Of(stCard, s.Padding(12), s.Gap(8))).Children(func() {
+		ui.Text("当前音色").Style(stSmall)
+		if bmpCharacter != nil {
+			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(78), s.Radius(12), s.Overflow(s.Clip), s.Position(s.Relative), s.BorderWidth(1), s.BorderColor(s.Palette.Border))).Children(func() {
+				ui.Image(bmpCharacter).Fit(ui.Cover).ObjectPosition(0.5, 0.45).Style(stFullWH)
+				ui.Box().Style(s.Of(s.Position(s.Absolute), s.Top(6), s.Left(6), s.Padding(2, 8), s.Radius(99), s.Background(s.Palette.Surface), s.Opacity(0.92))).Children(func() {
+					ui.Text("原仓库专用音色").Style(s.Of(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent)))
+				})
+			})
+		}
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text(func() string { return "祀 · " + a.voice.Get() }).Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1)))
+			ui.Badge("v5turbo")
+		})
+		ui.Text("自然中文 / 中英混合 · 默认推荐 0.88x").Style(stSmall)
+		ui.Show(func() bool { return len(a.voices.Get()) > 1 }, func() {
+			ui.Row().Style(s.Of(s.Gap(6), s.Wrap(true))).Children(func() {
+				ui.For(a.voices, func(v string) string { return v }, func(v string) {
+					ui.Button(v).Style(s.Dynamic(func() s.Attr {
+						if a.voice.Get() == v {
+							return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
+						}
+						return s.Of()
+					})).OnClick(func() { a.voice.Set(v) })
+				})
+			})
+		})
+	})
+
+	// 2. Synthesis Settings Card (compact vertical rhythm so all controls fit above the fold)
+	ui.Column().Style(s.Of(stCard, s.Padding(12), s.Gap(8))).Children(func() {
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text("语速").Style(stBold13)
+			ui.Spacer()
+			ui.Text(func() string { return fmt.Sprintf("%.2fx", a.speed.Get()) }).Style(stAccent)
+			ui.Button("推荐").OnClick(func() { a.speed.Set(0.88) })
+		})
+		ui.StepSlider(a.speed, 0.60, 1.20, 0.02).Style(stFullW)
+
+		ui.Text("正文语言").Style(stBold13)
+		ui.Segmented(a.langIdx, langLabels...).Style(stFullW)
+
+		ui.Text("采样率").Style(stBold13)
+		ui.Segmented(a.srIdx, "24 kHz", "48 kHz").Style(stFullW)
+
+		ui.Checkbox(a.postprocess, "呼吸音抑制与 EQ 后处理")
+	})
+}
+
+// buildPlayerDock renders the persistent bottom audio bar (matching original Siyin's calm dock).
+func (a *App) buildPlayerDock(ctx *ui.Context) {
+	ui.Row().Style(stPlayerDock).Children(func() {
+		ui.Show(a.streaming,
+			func() {
+				ui.PrimaryButton("■ 停止").OnClick(func() { a.stopPlayback() })
+			},
+			func() {
+				ui.Button("▶ 试听").Disabled(func() bool { return strings.TrimSpace(a.text.Get()) == "" }).OnClick(func() {
+					a.startStreamListen(ctx)
+				})
+			},
+		)
+
+		ui.Column().Style(s.Of(s.Width(220), s.Gap(2))).Children(func() {
+			ui.Text(a.nowTitle).Style(stBold13)
+			ui.Text(a.nowSubtitle).Style(stSmall)
+		})
+
+		// Inline delicate waveform bars in player dock
+		dockWave := ui.Box().Style(s.Of(s.Grow(1), s.Height(30), s.Radius(8), s.Background(s.Palette.Background), s.Padding(4)))
+		dockWave.Draw(func(p *ui.Painter, r ui.Rect) {
+			peaks := a.waveform.Peek()
+			if len(peaks) == 0 {
+				p.Line(r.X+8, r.Y+r.H/2, r.X+r.W-8, r.Y+r.H/2, 1.5, s.Palette.Border)
+				return
+			}
+			const bars = 64
+			step := (r.W - 12) / float32(bars)
+			barW := min(float32(3.0), max(float32(1.5), step*0.48))
+			midY := r.Y + r.H/2
+			for i := 0; i < bars; i++ {
+				srcIdx := i * len(peaks) / bars
+				pk := peaks[srcIdx]
+				h := max(float32(3), float32(pk)*(r.H-8))
+				x := r.X + 6 + float32(i)*step + step/2
+				p.Line(x, midY-h/2, x, midY+h/2, barW, s.Palette.Accent)
+			}
+		})
+		ui.Effect(func() {
+			_ = a.waveform.Get()
+			dockWave.Repaint()
+		})
+
+		ui.Text("音量").Style(stSmall)
+		ui.StepSlider(a.volume, 0, 1, 0.05).Style(s.Width(96))
+	})
+}
+
 func (a *App) buildLibrary(ctx *ui.Context) {
 	ui.Column().Style(stColGap).Children(func() {
-		ui.Row().Style(stRowCenter).Children(func() {
+		ui.Row().Style(stRow12).Children(func() {
 			ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-				ui.Text("作品库与任务队列").Style(stH1)
+				ui.Text("作品库与任务队列").Style(stDisplay)
 				ui.Text(func() string {
-					return fmt.Sprintf("共 %d 个作品 · 断点续合成 · 非阻塞多格式导出", len(a.tasks.Get()))
+					return fmt.Sprintf("共 %d 个作品 · 断点续合成 · 保留原声母版 · 非阻塞导出", len(a.tasks.Get()))
 				}).Style(stMuted)
 			})
 			ui.Button("导入音频").OnClick(func() { a.importAudioFile(ctx) })
@@ -476,7 +785,7 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 					p, err := a.getClient().TogglePause(context.Background())
 					ctx.Post(func() {
 						if err != nil {
-							a.notice.Set("操作失败: " + err.Error())
+							a.notice.Set("操作失败：" + err.Error())
 						} else if p {
 							a.notice.Set("队列已暂停")
 						} else {
@@ -489,27 +798,25 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 			ui.Button("刷新").OnClick(func() { a.refreshAsync(ctx) })
 		})
 
-		// Global export format selector
-		ui.Row().Style(stRowCenter).Children(func() {
-			ui.Text("导出格式").Style(stMuted)
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text("导出格式：").Style(stMuted)
 			ui.Segmented(a.exportFmtIdx, exportLabels...)
 		})
 
 		ui.Show(func() bool { return a.status.Get().Hot }, func() {
-			ui.Row().Style(stNoticeCard).Children(func() {
-				ui.Text("GPU 温度 ≥ 80°C，队列已自动温控暂停，降至 75°C 后恢复。").Style(stWarn)
+			ui.Row().Style(stNoticePill).Children(func() {
+				ui.Text("GPU 温度 ≥ 80°C，队列已自动温控暂停，降至 75°C 后自动恢复。").Style(stWarn)
 			})
 		})
 
-		// Waveform + full text preview drawer for selected task
 		ui.Show(func() bool { return a.selectedID.Get() != "" }, func() {
 			ui.Column().Style(stCard).Children(func() {
-				ui.Row().Style(stRowCenter).Children(func() {
+				ui.Row().Style(stRowC).Children(func() {
 					ui.Text("作品波形与正文预览").Style(stH2)
 					ui.Spacer()
 					ui.Button("收起").OnClick(func() { a.selectedID.Set("") })
 				})
-				wfBox := ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(72), s.Radius(8), s.Background(s.Palette.Background), s.Padding(6)))
+				wfBox := ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(76), s.Radius(10), s.Background(s.Palette.Background), s.Padding(6)))
 				wfBox.Draw(func(p *ui.Painter, r ui.Rect) {
 					peaks := a.waveform.Peek()
 					if len(peaks) == 0 {
@@ -536,9 +843,9 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 
 		ui.Show(func() bool { return len(a.tasks.Get()) == 0 },
 			func() {
-				ui.Column().Style(s.Of(stCard, s.Align(s.Center), s.Padding(32))).Children(func() {
-					ui.Text("还没有作品").Style(stH2)
-					ui.Text("在「语音合成」输入文字并加入作品库队列，或点击「导入音频」导入本地音频转换格式。").Style(stMuted)
+				ui.Column().Style(s.Of(stCard, s.Align(s.Center), s.Padding(36), s.Gap(8))).Children(func() {
+					ui.Text("作品库还是空的").Style(stH1)
+					ui.Text("在「语音合成」写几句话点「开始合成」，或点右上角「导入音频」转换格式。").Style(stMuted)
 				})
 			},
 			func() {
@@ -552,22 +859,22 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 
 func (a *App) taskCard(ctx *ui.Context, task api.TaskSummary) {
 	ui.Column().Style(stCard).Children(func() {
-		ui.Row().Style(stRowCenter).Children(func() {
+		ui.Row().Style(stRowC).Children(func() {
 			ui.Text(task.Title).Style(s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.Grow(1)))
 			ui.Badge(stateLabel(task.State))
 		})
-		voiceLabel := task.Voice
+		voiceLabel := "祀 · " + task.Voice
 		if task.SourceType == "import" {
 			voiceLabel = "导入音频"
 		}
-		ui.Text(fmt.Sprintf("%s · %s · %.2fx · %dHz · %d/%d 段 · %.1fs",
+		ui.Text(fmt.Sprintf("%s  |  %s  |  %.2fx  |  %d Hz  |  %d/%d 段  |  %.1fs",
 			voiceLabel, task.TextLang, task.Speed, task.SampleRate, task.Done, task.Total, task.Duration)).Style(stSmall)
 		if task.Error != "" {
-			ui.Text("错误: " + task.Error).Style(stDanger)
+			ui.Text("错误：" + task.Error).Style(stDanger)
 		}
 		ui.Row().Style(stRowGap).Children(func() {
 			if task.State == "completed" {
-				ui.PrimaryButton("播放").OnClick(func() { a.playTaskAudio(ctx, task.ID) })
+				ui.PrimaryButton("播放").OnClick(func() { a.playTaskAudio(ctx, task) })
 				ui.Button("波形/详情").OnClick(func() { a.inspectTask(ctx, task.ID) })
 				ui.Button(func() string {
 					return "导出 " + exportLabels[a.exportFmtIdx.Get()]
@@ -606,35 +913,23 @@ func (a *App) taskCard(ctx *ui.Context, task api.TaskSummary) {
 
 func (a *App) buildMonitor(ctx *ui.Context) {
 	ui.Column().Style(stColGap).Children(func() {
-		ui.Row().Style(stRowCenter).Children(func() {
+		ui.Row().Style(stRow12).Children(func() {
 			ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-				ui.Text("性能与推理服务监控").Style(stH1)
-				ui.Text("实时 GPU / 显存 / 温度监控与 15 分钟负载曲线，支持本机管理员启停引擎与同步上游").Style(stMuted)
+				ui.Text("性能监控与上游同步").Style(stDisplay)
+				ui.Text("实时 GPU / 显存 / 温度曲线，以及本地引擎启停与上游 Arutoria2024/Siyin 同步").Style(stMuted)
 			})
 			ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
 				ui.Row().Style(stRowGap).Children(func() {
 					ui.PrimaryButton("启动本地引擎").Disabled(func() bool {
 						st := a.status.Get()
 						return st.EngineOK || st.Starting
-					}).OnClick(func() {
-						go func() {
-							err := a.getClient().StartService(context.Background())
-							ctx.Post(func() {
-								if err != nil {
-									a.notice.Set("启动失败: " + err.Error())
-								} else {
-									a.notice.Set("已触发 text_sidecar 与 gsv_server 启动，首次加载约 1 分钟…")
-								}
-							})
-							a.refreshAsync(ctx)
-						}()
-					})
+					}).OnClick(func() { a.triggerStartEngine(ctx) })
 					ui.Button("停止引擎").OnClick(func() {
 						go func() {
 							err := a.getClient().StopService(context.Background())
 							ctx.Post(func() {
 								if err != nil {
-									a.notice.Set("停止失败: " + err.Error())
+									a.notice.Set("停止失败：" + err.Error())
 								} else {
 									a.notice.Set("已停止本机托管推理进程")
 								}
@@ -647,26 +942,6 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 		})
 
 		ui.Column().Style(stCard).Children(func() {
-			ui.Text(func() string {
-				if !a.connected.Get() {
-					return "状态：未连接服务端"
-				}
-				st := a.status.Get()
-				if st.EngineOK {
-					return "状态：运行中（引擎就绪）"
-				}
-				if st.Starting {
-					return "状态：正在加载模型…"
-				}
-				return "状态：网关在线，本地推理引擎未启动"
-			}).Style(stH2)
-
-			ui.Text(func() string {
-				st := a.status.Get()
-				return fmt.Sprintf("默认音色：%s · 语速：%.2f · 采样率：%d Hz", st.Voice, st.Speed, st.SampleRate)
-			}).Style(stMuted)
-
-			ui.Divider()
 			ui.Show(func() bool { return a.status.Get().GPU != nil },
 				func() {
 					ui.Text(func() string {
@@ -674,9 +949,9 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 						if g == nil {
 							return ""
 						}
-						return fmt.Sprintf("GPU：%s · 温度 %d°C · 显存 %d / %d MB · 负载 %d%%",
+						return fmt.Sprintf("%s  |  温度 %d°C  |  显存 %d / %d MB  |  负载 %d%%",
 							g.Name, g.TempC, g.VRAMUsedMB, g.VRAMTotalMB, g.UtilPct)
-					}).Style(stBody)
+					}).Style(stH2)
 					ui.Meter(func() float64 {
 						g := a.status.Get().GPU
 						if g == nil || g.VRAMTotalMB == 0 {
@@ -693,12 +968,11 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 					}, 0, 1, nil).Style(stFullW)
 				},
 				func() {
-					ui.Text("当前服务端未上报 NVIDIA GPU 遥测（macOS Metal / AMD / Intel / 远程模式正常合成不受影响）。").Style(stMuted)
+					ui.Text("当前主机未上报 NVIDIA GPU 遥测（macOS Metal / AMD / Intel / 远程模式正常合成不受影响）。").Style(stMuted)
 				},
 			)
 		})
 
-		// 15-minute GPU utilization polyline chart drawn natively on GPU via MyGo ui/chart
 		ui.Column().Style(stCard).Children(func() {
 			ui.Text("最近 15 分钟 GPU 负载曲线 (%)").Style(stH2)
 			yAxis := chart.NewLinear(0, 100)
@@ -733,7 +1007,7 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 			}).Style(s.Of(s.Width(s.Fill), s.Height(180)))
 		})
 
-		// Upstream Arutoria2024/Siyin sync card (local admin)
+		// Upstream Arutoria2024/Siyin sync & voice rescan card
 		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
 			ui.Column().Style(stCard).Children(func() {
 				ui.Text("上游追踪与音色同步（Arutoria2024/Siyin）").Style(stH2)
@@ -745,18 +1019,17 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 					if u.LatestCommit == "" {
 						return "追踪上游仓库 Arutoria2024/Siyin 的音色清单、sidecar 与运行时锁定，点击检查更新。"
 					}
-					cur := u.CurrentCommit
+					cur, lat := u.CurrentCommit, u.LatestCommit
 					if len(cur) > 7 {
 						cur = cur[:7]
 					}
-					lat := u.LatestCommit
 					if len(lat) > 7 {
 						lat = lat[:7]
 					}
 					if u.HasUpdate {
 						return fmt.Sprintf("发现上游更新：%s (%s) → %s (%s) · %s", u.CurrentTag, cur, u.LatestTag, lat, u.CommitMessage)
 					}
-					return fmt.Sprintf("已与上游同步：%s (%s)", u.CurrentTag, cur)
+					return fmt.Sprintf("已与上游保持同步：%s (%s)", u.CurrentTag, cur)
 				}).Style(stMuted)
 				ui.Row().Style(stRowGap).Children(func() {
 					ui.Button("检查上游更新").OnClick(func() {
@@ -765,7 +1038,7 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 							st, err := a.getClient().CheckUpstream(context.Background())
 							ctx.Post(func() {
 								if err != nil {
-									a.notice.Set("检查上游失败: " + err.Error())
+									a.notice.Set("检查上游失败：" + err.Error())
 									return
 								}
 								a.upstream.Set(st)
@@ -778,12 +1051,12 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 						}()
 					})
 					ui.PrimaryButton("一键同步上游").OnClick(func() {
-						a.notice.Set("正在拉取上游 sidecar / 音色清单 / 运行时锁定（保留本机 Token）…")
+						a.notice.Set("正在拉取上游 sidecar 与音色清单（保留本机 Token）…")
 						go func() {
 							res, err := a.getClient().SyncUpstream(context.Background())
 							ctx.Post(func() {
 								if err != nil {
-									a.notice.Set("同步上游失败: " + err.Error())
+									a.notice.Set("同步失败：" + err.Error())
 									return
 								}
 								a.notice.Set(fmt.Sprintf("上游同步完成（新增音色 %d 个，已更新 %d 项）", res.VoicesAdded, len(res.CopiedPaths)))
@@ -796,13 +1069,13 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 							added, voices, err := a.getClient().RescanVoices(context.Background())
 							ctx.Post(func() {
 								if err != nil {
-									a.notice.Set("扫描音色失败: " + err.Error())
+									a.notice.Set("扫描失败：" + err.Error())
 									return
 								}
 								if len(voices) > 0 {
 									a.voices.Set(voices)
 								}
-								a.notice.Set(fmt.Sprintf("音色扫描完成：新增 %d 个，共 %d 个 (%s)", added, len(voices), strings.Join(voices, ", ")))
+								a.notice.Set(fmt.Sprintf("音色扫描完成：新增 %d 个，当前共 %d 个", added, len(voices)))
 							})
 						}()
 					})
@@ -812,174 +1085,39 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 	})
 }
 
-func (a *App) buildConnect(ctx *ui.Context) {
-	ui.Column().Style(stColGap).Children(func() {
-		ui.Column().Style(s.Gap(4)).Children(func() {
-			ui.Text("连接、局域网与 Bot 接入").Style(stH1)
-			ui.Text("跨五端切换本地/远程服务端；支持连接码一键导入与 AstrBot / Muse / Grok Bot 分级 Token 管理").Style(stMuted)
+func (a *App) triggerStartEngine(ctx *ui.Context) {
+	go func() {
+		err := a.getClient().StartService(context.Background())
+		ctx.Post(func() {
+			if err != nil {
+				a.notice.Set("启动引擎失败：" + err.Error())
+			} else {
+				a.notice.Set("正在后台启动 text_sidecar 与 gsv_server，首次加载约 1 分钟…")
+			}
 		})
-
-		// Profile + one-click connect code card
-		ui.Column().Style(stCard).Children(func() {
-			ui.Text("服务端连接配置").Style(stH2)
-			ui.Row().Style(stRowGap).Children(func() {
-				ui.For(a.profiles, func(p config.ClientProfile) string { return p.Name }, func(p config.ClientProfile) {
-					ui.Button(p.Name).OnClick(func() { a.switchProfile(ctx, p) })
-				})
-			})
-			ui.TextInput(a.profName).Placeholder("配置名（如 local / home-pc）").Style(stFullW)
-			ui.TextInput(a.profURL).Placeholder("服务端地址（如 http://127.0.0.1:9881 或 http://192.168.1.10:9890）").Style(stFullW)
-			ui.TextInput(a.profToken).Placeholder("API Token (Bearer)").Style(stFullW)
-			ui.Row().Style(stRowGap).Children(func() {
-				ui.PrimaryButton("保存并连接").OnClick(func() {
-					a.applyProfile(ctx, config.ClientProfile{
-						Name:    strings.TrimSpace(a.profName.Peek()),
-						BaseURL: strings.TrimRight(strings.TrimSpace(a.profURL.Peek()), "/"),
-						Token:   strings.TrimSpace(a.profToken.Peek()),
-						Voice:   "si",
-					})
-				})
-				ui.Button("复制连接码").OnClick(func() {
-					code := client.EncodeConnectCode(a.profName.Peek(), a.profURL.Peek(), a.profToken.Peek())
-					ctx.WriteClipboard(code)
-					a.notice.Set("已复制连接码（可粘贴到手机端或另一台设备一键导入）")
-				})
-			})
-			ui.Divider()
-			ui.Row().Style(stRowGap).Children(func() {
-				ui.TextInput(a.connectCode).Placeholder("粘贴 siyin://connect?... 连接码一键导入").Style(stGrow)
-				ui.Button("导入连接码").OnClick(func() {
-					p, err := client.DecodeConnectCode(a.connectCode.Peek())
-					if err != nil {
-						a.notice.Set(err.Error())
-						return
-					}
-					a.connectCode.Set("")
-					a.applyProfile(ctx, p)
-				})
-			})
-		})
-
-		// Bot API quick endpoints with one-click copy
-		ui.Column().Style(stCard).Children(func() {
-			ui.Text("Bot 与外部生态接入地址（一键复制）").Style(stH2)
-			a.endpointCopyRow(ctx, "OpenAI TTS (AstrBot / Muse / Grok Bot)", func() string { return a.baseURLSig.Get() + "/v1/audio/speech" })
-			a.endpointCopyRow(ctx, "GPT-SoVITS v2 (AstrBot)", func() string { return a.baseURLSig.Get() + "/tts" })
-			a.endpointCopyRow(ctx, "ElevenLabs / 流式 PCM", func() string { return a.baseURLSig.Get() + "/v1/text-to-speech/si/stream" })
-			a.endpointCopyRow(ctx, "Streamable HTTP MCP", func() string { return a.baseURLSig.Get() + "/mcp" })
-		})
-
-		// Admin-only LAN & RBAC token management
-		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Column().Style(stCard).Children(func() {
-				ui.Text("局域网共享与分级 Token 管理（仅本机管理员）").Style(stH2)
-				ui.Row().Style(stRowCenter).Children(func() {
-					ui.Text(func() string {
-						n := a.network.Get()
-						return fmt.Sprintf("局域网入口：%v（监听中：%v）", n.Enabled, n.Listening)
-					}).Style(s.Of(s.FontSize(13), s.Grow(1)))
-					ui.TextInput(a.lanPortStr).Style(s.Width(90))
-					ui.Button(func() string {
-						if a.network.Get().Enabled {
-							return "关闭局域网"
-						}
-						return "开启局域网"
-					}).OnClick(func() {
-						port, _ := strconv.Atoi(strings.TrimSpace(a.lanPortStr.Peek()))
-						if port == 0 {
-							port = 9890
-						}
-						target := !a.network.Peek().Enabled
-						go func() {
-							err := a.getClient().SetNetwork(context.Background(), target, port, nil)
-							ctx.Post(func() {
-								if err != nil {
-									a.notice.Set("网络设置失败: " + err.Error())
-								} else {
-									a.notice.Set(fmt.Sprintf("局域网设置已保存 (enabled=%v, port=%d)", target, port))
-								}
-							})
-							a.refreshAsync(ctx)
-						}()
-					})
-				})
-
-				ui.Divider()
-				ui.Text("签发独立调用 Token").Style(stBody)
-				ui.Row().Style(stRowGap).Children(func() {
-					ui.TextInput(a.newTokName).Placeholder("备注（如 AstrBot / iPhone）").Style(stGrow)
-					ui.Segmented(a.newTokRole, "client (调用)", "admin (管理)")
-					ui.PrimaryButton("签发").OnClick(func() {
-						role := config.RoleClient
-						if a.newTokRole.Peek() == 1 {
-							role = config.RoleAdmin
-						}
-						name := strings.TrimSpace(a.newTokName.Peek())
-						go func() {
-							rec, err := a.getClient().CreateToken(context.Background(), name, role)
-							ctx.Post(func() {
-								if err != nil {
-									a.notice.Set("签发失败: " + err.Error())
-									return
-								}
-								a.createdTok.Set(rec.Token)
-								a.notice.Set("新 Token 已签发（仅展示一次，请立即复制保存）")
-							})
-							a.refreshAsync(ctx)
-						}()
-					})
-				})
-
-				ui.Show(func() bool { return a.createdTok.Get() != "" }, func() {
-					ui.Row().Style(stNoticeCard).Children(func() {
-						ui.Text(a.createdTok).Style(s.Of(s.Grow(1), s.FontSize(12), s.FontWeight(s.Bold)))
-						ui.Button("复制 Token").OnClick(func() {
-							ctx.WriteClipboard(a.createdTok.Peek())
-							a.notice.Set("已复制 Token 到剪贴板")
-						})
-					})
-				})
-
-				ui.For(a.tokens, func(t client.TokenSummary) string { return t.ID }, func(tok client.TokenSummary) {
-					ui.Row().Style(stRowCenter).Children(func() {
-						ui.Text(fmt.Sprintf("%s (%s)", tok.Name, tok.Role)).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.Width(140)))
-						ui.Text(tok.Preview).Style(s.Of(stSmall, s.Grow(1)))
-						if tok.Revoked {
-							ui.Badge("已吊销")
-						} else if tok.ID != "primary" {
-							ui.Button("吊销").OnClick(func() {
-								go func(id string) {
-									err := a.getClient().RevokeToken(context.Background(), id)
-									ctx.Post(func() {
-										if err != nil {
-											a.notice.Set("吊销失败: " + err.Error())
-										} else {
-											a.notice.Set("已吊销 Token: " + id)
-										}
-									})
-									a.refreshAsync(ctx)
-								}(tok.ID)
-							})
-						}
-					})
-				})
-			})
-		})
-	})
+		a.refreshAsync(ctx)
+	}()
 }
 
-func (a *App) endpointCopyRow(ctx *ui.Context, label string, urlFn func() string) {
-	ui.Row().Style(stRowCenter).Children(func() {
-		ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-			ui.Text(label).Style(stSmall)
-			ui.Text(urlFn).Style(stBody)
+func (a *App) pickAndAttachRuntimeDir(ctx *ui.Context) {
+	go func() {
+		dirs, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Title:     "选择原版祀音根目录（或其 app 子目录）",
+			Directory: true,
 		})
-		ui.Button("复制").Label("复制 " + label).OnClick(func() {
-			u := urlFn()
-			ctx.WriteClipboard(u)
-			a.notice.Set("已复制：" + u)
+		if err != nil || len(dirs) == 0 {
+			return
+		}
+		err = a.getClient().AttachRuntimeDir(context.Background(), dirs[0])
+		ctx.Post(func() {
+			if err != nil {
+				a.notice.Set("挂载目录失败：" + err.Error())
+			} else {
+				a.notice.Set("已成功挂载已有祀音目录！点击顶部「启动语音引擎」即可开始合成。")
+			}
 		})
-	})
+		a.refreshAsync(ctx)
+	}()
 }
 
 func (a *App) applyProfile(ctx *ui.Context, p config.ClientProfile) {
@@ -1081,17 +1219,15 @@ func (a *App) refreshAsync(ctx *ui.Context) {
 func (a *App) importTextFile(ctx *ui.Context) {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: "选择要合成的文本文件",
-			Filters: []mygo.FileFilter{
-				{Name: "文本文件", Extensions: []string{"txt", "md"}},
-			},
+			Title:   "选择要合成的文本文件",
+			Filters: []mygo.FileFilter{{Name: "文本文件", Extensions: []string{"txt", "md"}}},
 		})
 		if err != nil || len(paths) == 0 {
 			return
 		}
 		raw, err := os.ReadFile(paths[0])
 		if err != nil {
-			ctx.Post(func() { a.notice.Set("读取文本失败: " + err.Error()) })
+			ctx.Post(func() { a.notice.Set("读取文本失败：" + err.Error()) })
 			return
 		}
 		base := strings.TrimSuffix(filepath.Base(paths[0]), filepath.Ext(paths[0]))
@@ -1106,24 +1242,22 @@ func (a *App) importTextFile(ctx *ui.Context) {
 func (a *App) importAudioFile(ctx *ui.Context) {
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: "选择要导入的本地音频",
-			Filters: []mygo.FileFilter{
-				{Name: "音频文件", Extensions: []string{"wav", "mp3", "flac", "m4a", "ogg", "opus"}},
-			},
+			Title:   "选择要导入的本地音频",
+			Filters: []mygo.FileFilter{{Name: "音频文件", Extensions: []string{"wav", "mp3", "flac", "m4a", "ogg", "opus"}}},
 		})
 		if err != nil || len(paths) == 0 {
 			return
 		}
 		raw, err := os.ReadFile(paths[0])
 		if err != nil {
-			ctx.Post(func() { a.notice.Set("读取音频失败: " + err.Error()) })
+			ctx.Post(func() { a.notice.Set("读取音频失败：" + err.Error()) })
 			return
 		}
 		ctx.Post(func() { a.notice.Set("正在导入并标准化音频…") })
 		task, err := a.getClient().ImportAudio(context.Background(), filepath.Base(paths[0]), raw)
 		ctx.Post(func() {
 			if err != nil {
-				a.notice.Set("导入失败: " + err.Error())
+				a.notice.Set("导入失败：" + err.Error())
 			} else {
 				a.notice.Set("已导入作品：" + task.Title)
 			}
@@ -1191,7 +1325,8 @@ func (a *App) startStreamListen(ctx *ui.Context) {
 	a.player = p
 	a.audioMu.Unlock()
 	a.streaming.Set(true)
-	a.notice.Set("正在连接流式语音引擎…")
+	a.nowTitle.Set("实时流式试听 · 祀")
+	a.nowSubtitle.Set("正在连接语音引擎…")
 
 	cli := a.getClient()
 	go func() {
@@ -1203,16 +1338,24 @@ func (a *App) startStreamListen(ctx *ui.Context) {
 				started = true
 				p.Play()
 				ms := time.Since(t0).Milliseconds()
-				ctx.Post(func() { a.notice.Set(fmt.Sprintf("正在实时试听（首包 %dms）", ms)) })
+				ctx.Post(func() {
+					a.nowSubtitle.Set(fmt.Sprintf("正在实时播放（首包 %dms）", ms))
+				})
 			}
 			return nil
 		})
 		dec.Finish()
 		if err != nil && rctx.Err() == nil {
-			ctx.Post(func() { a.notice.Set("流式合成失败: " + err.Error()) })
+			ctx.Post(func() {
+				a.notice.Set("流式合成失败：" + err.Error())
+				a.nowSubtitle.Set("合成失败，请检查引擎状态")
+			})
 		}
 		p.OnEnd(func() {
-			ctx.Post(func() { a.streaming.Set(false) })
+			ctx.Post(func() {
+				a.streaming.Set(false)
+				a.nowSubtitle.Set("试听结束")
+			})
 		})
 		if !started {
 			ctx.Post(func() { a.stopPlayback() })
@@ -1240,38 +1383,49 @@ func (a *App) submitTask(ctx *ui.Context) {
 		task, err := cli.SubmitTask(context.Background(), req)
 		ctx.Post(func() {
 			if err != nil {
-				a.notice.Set("提交失败: " + err.Error())
+				a.notice.Set("提交失败：" + err.Error())
 			} else {
-				a.notice.Set(fmt.Sprintf("已入队「%s」（%d 段）", task.Title, task.Total))
+				a.notice.Set(fmt.Sprintf("已加入合成队列：「%s」（%d 段）", task.Title, task.Total))
 			}
 		})
 		a.refreshAsync(ctx)
 	}()
 }
 
-func (a *App) playTaskAudio(ctx *ui.Context, id string) {
+func (a *App) playTaskAudio(ctx *ui.Context, task api.TaskSummary) {
 	a.stopPlayback()
-	a.notice.Set("正在加载作品音频…")
+	a.nowTitle.Set(task.Title)
+	a.nowSubtitle.Set("正在加载作品音频…")
 	cli := a.getClient()
 	go func() {
-		data, err := cli.DownloadTaskAudio(context.Background(), id, "master.wav")
+		peaks, _ := cli.Waveform(context.Background(), task.ID)
+		data, err := cli.DownloadTaskAudio(context.Background(), task.ID, "master.wav")
 		if err != nil {
-			ctx.Post(func() { a.notice.Set("读取音频失败: " + err.Error()) })
+			ctx.Post(func() {
+				a.notice.Set("读取音频失败：" + err.Error())
+				a.nowSubtitle.Set("读取失败")
+			})
 			return
 		}
 		p, err := audio.OpenStream(bytes.NewReader(data))
 		if err != nil {
-			ctx.Post(func() { a.notice.Set("解码音频失败: " + err.Error()) })
+			ctx.Post(func() { a.notice.Set("解码音频失败：" + err.Error()) })
 			return
 		}
 		a.audioMu.Lock()
 		a.player = p
 		a.audioMu.Unlock()
-		p.OnEnd(func() { ctx.Post(func() { a.streaming.Set(false) }) })
+		p.OnEnd(func() {
+			ctx.Post(func() {
+				a.streaming.Set(false)
+				a.nowSubtitle.Set(fmt.Sprintf("播放完毕 · %.1fs", task.Duration))
+			})
+		})
 		p.Play()
 		ctx.Post(func() {
+			a.waveform.Set(peaks)
 			a.streaming.Set(true)
-			a.notice.Set("正在播放作品")
+			a.nowSubtitle.Set(fmt.Sprintf("正在播放 · %.1fs", task.Duration))
 		})
 	}()
 }
@@ -1282,7 +1436,7 @@ func (a *App) exportTask(ctx *ui.Context, id, format string) {
 		file, err := cli.ExportTask(context.Background(), id, format)
 		ctx.Post(func() {
 			if err != nil {
-				a.notice.Set("导出失败: " + err.Error())
+				a.notice.Set("导出失败：" + err.Error())
 			} else {
 				a.notice.Set("已生成导出文件：" + file)
 			}

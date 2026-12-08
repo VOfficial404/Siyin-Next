@@ -11,6 +11,7 @@ import (
 func main() {
 	mygo.App.SetName("Siyin-Next")
 	host, opts := initHost()
+	opts.SetThemeSource = mygo.Theme.SetSource
 	app := uiapp.New(opts)
 
 	mygo.App.WhenReady(func() {

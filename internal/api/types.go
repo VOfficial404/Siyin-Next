@@ -83,3 +83,25 @@ type UpstreamSyncResult struct {
 	Changed        bool     `json:"changed"`
 	VoicesAdded    int      `json:"voices_added"`
 }
+
+// InstallProgress tracks one-click download & extraction of upstream Siyin runtime/models.
+type InstallProgress struct {
+	Ready           bool     `json:"ready"`
+	Active          bool     `json:"active"`
+	Phase           string   `json:"phase"` // idle / querying / downloading / verifying / extracting / done / error
+	ReleaseTag      string   `json:"release_tag,omitempty"`
+	CurrentFile     string   `json:"current_file,omitempty"`
+	DownloadedBytes int64    `json:"downloaded_bytes"`
+	TotalBytes      int64    `json:"total_bytes"`
+	Percent         float64  `json:"percent"`
+	SpeedMBps       float64  `json:"speed_mbps"`
+	Missing         []string `json:"missing,omitempty"`
+	Message         string   `json:"message,omitempty"`
+	Error           string   `json:"error,omitempty"`
+}
+
+// LocalIPInfo describes a non-loopback IPv4 interface on the host (for LAN Bot setup).
+type LocalIPInfo struct {
+	Interface string `json:"interface"`
+	Address   string `json:"address"`
+}

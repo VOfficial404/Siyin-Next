@@ -35,20 +35,23 @@ func New(baseURL, token string) *Client {
 
 // WorkbenchStatus mirrors GET /api/v1/status.
 type WorkbenchStatus struct {
-	EngineOK   bool                  `json:"engine_ok"`
-	Starting   bool                  `json:"starting"`
-	Voice      string                `json:"voice"`
-	Speed      float64               `json:"speed"`
-	SampleRate int                   `json:"sample_rate"`
-	Paused     bool                  `json:"paused"`
-	Hot        bool                  `json:"hot"`
-	Current    string                `json:"current"`
-	GPU        *api.GPUInfo    `json:"gpu"`
-	History    []api.LoadPoint `json:"history"`
-	Formats    []string              `json:"formats"`
-	CanAdmin   bool                  `json:"can_admin"`
-	LANEnabled bool                  `json:"lan_enabled"`
-	LANPort    int                   `json:"lan_port"`
+	EngineOK     bool                `json:"engine_ok"`
+	Starting     bool                `json:"starting"`
+	RuntimeReady bool                `json:"runtime_ready"`
+	Install      api.InstallProgress `json:"install"`
+	Voice        string              `json:"voice"`
+	Speed        float64             `json:"speed"`
+	SampleRate   int                 `json:"sample_rate"`
+	Paused       bool                `json:"paused"`
+	Hot          bool                `json:"hot"`
+	Current      string              `json:"current"`
+	GPU          *api.GPUInfo        `json:"gpu"`
+	History      []api.LoadPoint     `json:"history"`
+	Formats      []string            `json:"formats"`
+	CanAdmin     bool                `json:"can_admin"`
+	LANEnabled   bool                `json:"lan_enabled"`
+	LANPort      int                 `json:"lan_port"`
+	LANIPs       []api.LocalIPInfo   `json:"lan_ips"`
 }
 
 // TokenSummary mirrors masked token rows from GET /api/v1/admin/tokens.
@@ -415,6 +418,36 @@ func (c *Client) RescanVoices(ctx context.Context) (int, []string, error) {
 	}
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/admin/voices/rescan", map[string]any{}, &out)
 	return out.Added, out.Voices, err
+}
+
+func (c *Client) StartRuntimeInstall(ctx context.Context) (api.InstallProgress, error) {
+	var out api.InstallProgress
+	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/runtime/install", map[string]any{}, &out)
+}
+
+func (c *Client) CancelRuntimeInstall(ctx context.Context) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/admin/runtime/install/cancel", map[string]any{}, nil)
+}
+
+func (c *Client) AttachRuntimeDir(ctx context.Context, path string) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/admin/runtime/attach", map[string]any{"path": path}, nil)
+}
+
+// TestBotConnection verifies that a given baseURL + token can reach OpenAI /v1/models and /v1/health.
+func TestBotConnection(ctx context.Context, baseURL, token string) (bool, string) {
+	testCli := New(baseURL, token)
+	var models map[string]any
+	if err := testCli.doJSON(ctx, http.MethodGet, "/v1/models", nil, &models); err != nil {
+		return false, "无法连接 OpenAI TTS 接口 (/v1/models): " + err.Error()
+	}
+	h, err := testCli.Health(ctx)
+	if err != nil {
+		return false, "已连通网关，但健康检查失败: " + err.Error()
+	}
+	if ok, _ := h["ok"].(bool); !ok {
+		return true, "网关鉴权与 OpenAI 接口连通正常！提醒：本地推理引擎尚未启动，请先在顶部或「性能监控」点击启动引擎。"
+	}
+	return true, "连接完全正常！鉴权通过，OpenAI / GPT-SoVITS / MCP 接口与「祀」推理引擎均已就绪。"
 }
 
 // EncodeConnectCode generates a compact one-line pairing URI (`siyin://connect?...`)

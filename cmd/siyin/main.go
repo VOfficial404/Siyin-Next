@@ -49,6 +49,8 @@ func main() {
 		err = cmdStatus(args)
 	case "doctor":
 		err = cmdDoctor(args)
+	case "setup":
+		err = cmdSetup(args)
 	case "sync":
 		err = cmdSync(args)
 	case "config":
@@ -83,6 +85,7 @@ func printUsage() {
   tasks     管理作品库与队列（list / submit / show / cancel / retry / delete / export / pause）
   status    查看服务端健康、GPU、当前音色与队列状态
   doctor    诊断本地推理引擎、模型、text_sidecar、Python、FFmpeg 与 GPU 环境
+  setup     一键从上游 Release 下载并安装推理引擎与「祀」音色模型（或挂载已有目录）
   sync      检查并同步上游 Arutoria2024/Siyin 的音色清单、sidecar 与运行时锁定
   config    管理本地/远程服务器 Profile 与分级 API Token
   version   显示版本号
@@ -596,6 +599,61 @@ func cmdDoctor(args []string) error {
 		fmt.Printf("  [%s] %-28s %s\n", mark, it.Name, it.Detail)
 	}
 	return nil
+}
+
+func cmdSetup(args []string) error {
+	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	appRoot := fs.String("app-root", defaultAppRoot(), "安装目标目录")
+	attach := fs.String("attach", "", "挂载已有的原版祀音目录（免下载）")
+	_ = fs.Parse(args)
+
+	cp := defaultConfigPath(*appRoot)
+	cfg, err := config.Load(cp, *appRoot)
+	if err != nil {
+		return err
+	}
+	if *attach != "" {
+		cand := *attach
+		if _, err := os.Stat(filepath.Join(cand, "app", "models")); err == nil {
+			cand = filepath.Join(cand, "app")
+		}
+		if _, err := os.Stat(filepath.Join(cand, "models")); err != nil {
+			return fmt.Errorf("未在 %s 找到 models/ 目录", cand)
+		}
+		cfg.ResolvePaths(cand)
+		added := cfg.DiscoverUpstreamVoices(cand)
+		if err := config.Save(cp, cfg); err != nil {
+			return err
+		}
+		fmt.Printf("已挂载已有祀音目录：%s（发现音色 %d 个），配置已保存到 %s\n", cand, added, cp)
+		return nil
+	}
+
+	mgr := runtime.NewManager(cfg)
+	ins := runtime.NewInstaller(mgr)
+	if st := ins.Status(); st.Ready {
+		fmt.Println("本地推理引擎与「祀」音色模型均已就绪，无需重复下载。")
+		return nil
+	}
+	fmt.Printf("开始从上游 Arutoria2024/Siyin 下载便携版运行环境到 %s（约 2.8 GB，支持断点续传）…\n", cfg.AppRoot)
+	if err := ins.StartDownload(nil); err != nil {
+		return err
+	}
+	for {
+		time.Sleep(1 * time.Second)
+		st := ins.Status()
+		fmt.Printf("\r[%s] %-60s", st.Phase, st.Message)
+		if !st.Active {
+			fmt.Println()
+			if st.Error != "" {
+				return fmt.Errorf("%s", st.Error)
+			}
+			cfg.DiscoverUpstreamVoices(cfg.AppRoot)
+			_ = config.Save(cp, cfg)
+			fmt.Println("✓ 安装完成！现在可以运行 `siyin serve --autostart` 或打开桌面端使用。")
+			return nil
+		}
+	}
 }
 
 func cmdSync(args []string) error {

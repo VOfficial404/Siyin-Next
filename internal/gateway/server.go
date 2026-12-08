@@ -45,9 +45,10 @@ type Server struct {
 	cfgPath    string
 	auth       *auth.Authenticator
 	synth      *tts.Synthesizer
-	wb         *workbench.Service
-	mgr        *runtime.Manager
-	mcpSrv     *mcp.Server
+	wb        *workbench.Service
+	mgr       *runtime.Manager
+	installer *runtime.Installer
+	mcpSrv    *mcp.Server
 	localHTTP  *http.Server
 	lanHTTP    *http.Server
 	lanLn      net.Listener
@@ -65,6 +66,9 @@ func New(cfg *config.Config, cfgPath string, synth *tts.Synthesizer, wb *workben
 		wb:      wb,
 		mgr:     mgr,
 		logger:  log.New(os.Stderr, "[gateway] ", log.LstdFlags),
+	}
+	if mgr != nil {
+		s.installer = runtime.NewInstaller(mgr)
 	}
 	s.mcpSrv = mcp.NewServer(&inProcessMCPOps{srv: s})
 	return s
@@ -936,22 +940,35 @@ func (s *Server) handleWorkbench(w http.ResponseWriter, r *http.Request, p auth.
 		if s.mgr != nil {
 			gpu = s.mgr.QueryGPU()
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"engine_ok":   eng.OK,
-			"starting":    s.mgr != nil && s.mgr.Starting(),
-			"voice":       cfg.DefaultVoice,
-			"speed":       cfg.DefaultSpeed(cfg.DefaultVoice),
-			"sample_rate": cfg.Audio.SampleRate,
-			"paused":      paused,
-			"hot":         hot,
-			"current":     current,
-			"gpu":         gpu,
-			"history":     history,
-			"formats":     audio.AvailableFormats(audio.FindFFmpeg(cfg)),
-			"can_admin":   p.CanAdmin(true),
-			"lan_enabled": cfg.Network.LANEnabled,
-			"lan_port":    cfg.Network.LANPort,
-		})
+		var installSt any
+		runtimeReady := eng.OK
+		if s.installer != nil {
+			st := s.installer.Status()
+			installSt = st
+			runtimeReady = runtimeReady || st.Ready
+		}
+		resp := map[string]any{
+			"engine_ok":     eng.OK,
+			"starting":      s.mgr != nil && s.mgr.Starting(),
+			"runtime_ready": runtimeReady,
+			"install":       installSt,
+			"voice":         cfg.DefaultVoice,
+			"speed":         cfg.DefaultSpeed(cfg.DefaultVoice),
+			"sample_rate":   cfg.Audio.SampleRate,
+			"paused":        paused,
+			"hot":           hot,
+			"current":       current,
+			"gpu":           gpu,
+			"history":       history,
+			"formats":       audio.AvailableFormats(audio.FindFFmpeg(cfg)),
+			"can_admin":     p.CanAdmin(true),
+			"lan_enabled":   cfg.Network.LANEnabled,
+			"lan_port":      cfg.Network.LANPort,
+		}
+		if p.CanAdmin(true) {
+			resp["lan_ips"] = runtime.LocalIPv4Addresses()
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 
 	case path == "/api/v1/history" && r.Method == http.MethodGet:
@@ -1390,6 +1407,86 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		sort.Strings(voices)
 		writeJSON(w, http.StatusOK, map[string]any{"added": added, "voices": voices})
+		return
+
+	case "/api/v1/admin/runtime/install":
+		if s.installer == nil {
+			writeErr(w, http.StatusBadRequest, "runtime installer unavailable")
+			return
+		}
+		if r.Method == http.MethodGet {
+			writeJSON(w, http.StatusOK, s.installer.Status())
+			return
+		}
+		if r.Method == http.MethodPost {
+			err := s.installer.StartDownload(func() {
+				s.mu.Lock()
+				s.cfg.ResolvePaths(s.cfg.AppRoot)
+				s.cfg.DiscoverUpstreamVoices(s.cfg.AppRoot)
+				_ = s.saveConfigLocked()
+				s.synth.UpdateConfig(s.cfg)
+				if s.wb != nil {
+					s.wb.UpdateConfig(s.cfg)
+				}
+				s.mu.Unlock()
+			})
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusAccepted, s.installer.Status())
+			return
+		}
+
+	case "/api/v1/admin/runtime/install/cancel":
+		if r.Method == http.MethodPost && s.installer != nil {
+			s.installer.Cancel()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+			return
+		}
+
+	case "/api/v1/admin/runtime/attach":
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "use POST")
+			return
+		}
+		var body struct {
+			Path string `json:"path"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		cand := strings.TrimSpace(body.Path)
+		if cand == "" {
+			writeErr(w, http.StatusBadRequest, "请提供目录路径")
+			return
+		}
+		// Automatically accept either Siyin root (containing `app/models`) or `app/` itself.
+		if _, err := os.Stat(filepath.Join(cand, "app", "models")); err == nil {
+			cand = filepath.Join(cand, "app")
+		}
+		if _, err := os.Stat(filepath.Join(cand, "models")); err != nil {
+			writeErr(w, http.StatusBadRequest, "所选目录未找到 models/ 文件夹，请选择原版祀音根目录或其 app 子目录")
+			return
+		}
+		s.mu.Lock()
+		s.cfg.ResolvePaths(cand)
+		s.cfg.DiscoverUpstreamVoices(cand)
+		_ = s.saveConfigLocked()
+		s.synth.UpdateConfig(s.cfg)
+		if s.wb != nil {
+			s.wb.UpdateConfig(s.cfg)
+		}
+		if s.mgr != nil {
+			s.mgr.UpdateConfig(s.cfg)
+		}
+		s.mu.Unlock()
+		var st any
+		if s.installer != nil {
+			st = s.installer.Status()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "app_root": cand, "install": st})
 		return
 	}
 	writeErr(w, http.StatusNotFound, "unknown admin endpoint")
