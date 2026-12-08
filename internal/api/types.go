@@ -1,0 +1,61 @@
+package api
+
+// GPUInfo captures optional GPU telemetry (NVIDIA via nvidia-smi; nil on unsupported hosts).
+type GPUInfo struct {
+	Name        string `json:"gpu,omitempty"`
+	UtilPct     int    `json:"gpu_util_pct"`
+	VRAMUsedMB  int    `json:"vram_used_mb"`
+	VRAMTotalMB int    `json:"vram_total_mb"`
+	TempC       int    `json:"gpu_temp_c"`
+}
+
+// TaskSummary is returned in list views WITHOUT loading 500k-char full text.
+type TaskSummary struct {
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	Voice        string  `json:"voice"`
+	Speed        float64 `json:"speed"`
+	SampleRate   int     `json:"sr"`
+	TextLang     string  `json:"text_lang"`
+	State        string  `json:"state"`
+	Done         int     `json:"done"`
+	Total        int     `json:"total"`
+	Created      float64 `json:"created"`
+	Error        string  `json:"error"`
+	FirstMs      float64 `json:"first_ms"`
+	TotalMs      float64 `json:"total_ms"`
+	PostMs       float64 `json:"post_ms"`
+	Duration     float64 `json:"duration"`
+	Postprocess  bool    `json:"postprocess"`
+	RawAvailable bool    `json:"raw_available"`
+	SourceType   string  `json:"source_type"`
+}
+
+// TaskDetail extends TaskSummary with full text.
+type TaskDetail struct {
+	TaskSummary
+	Text              string `json:"text"`
+	PostprocessConfig string `json:"postprocess_config,omitempty"`
+}
+
+// SubmitRequest defines parameters for queuing a workbench synthesis task.
+type SubmitRequest struct {
+	Text        string  `json:"text"`
+	Title       string  `json:"title,omitempty"`
+	Filename    string  `json:"filename,omitempty"`
+	Voice       string  `json:"voice,omitempty"`
+	Speed       float64 `json:"speed,omitempty"`
+	SampleRate  int     `json:"sr,omitempty"`
+	TextLang    string  `json:"text_lang,omitempty"`
+	Postprocess *bool   `json:"postprocess,omitempty"`
+	BreathGuard *bool   `json:"breath_guard,omitempty"`
+	EQ          *bool   `json:"eq,omitempty"`
+}
+
+// LoadPoint is one time-series sample for the monitoring chart.
+type LoadPoint struct {
+	TS     int64 `json:"ts"`
+	GPU    *int  `json:"gpu,omitempty"`
+	TempC  *int  `json:"temp_c,omitempty"`
+	VRAMMB *int  `json:"vram_mb,omitempty"`
+}

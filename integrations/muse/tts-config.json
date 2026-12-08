@@ -1,0 +1,12 @@
+{
+  "tts": {
+    "provider": "openai-compatible",
+    "baseUrl": "http://127.0.0.1:9881/v1",
+    "apiKey": "REPLACE_WITH_SIYIN_CLIENT_TOKEN",
+    "model": "siyin-v5turbo",
+    "voice": "si",
+    "format": "opus",
+    "speed": 0.88,
+    "streamEndpoint": "http://127.0.0.1:9881/v1/text-to-speech/si/stream?output_format=pcm_24000"
+  }
+}

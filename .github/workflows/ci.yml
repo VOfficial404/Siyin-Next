@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Go Vet & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race -v ./...
+
+  cross-build:
+    name: Cross-Compile CLI & MyGo App
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+      - name: Build CLI (Win / macOS / Linux)
+        run: |
+          mkdir -p dist
+          GOOS=windows GOARCH=amd64 go build -o dist/siyin-windows-amd64.exe ./cmd/siyin
+          GOOS=darwin  GOARCH=arm64 go build -o dist/siyin-darwin-arm64      ./cmd/siyin
+          GOOS=linux   GOARCH=amd64 go build -o dist/siyin-linux-amd64       ./cmd/siyin
+      - name: Build MyGo Native UI (Win / macOS / Linux / WASM)
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o dist/siyin-app-windows-amd64.exe ./cmd/siyin-app
+          GOOS=darwin  GOARCH=arm64 go build -o dist/siyin-app-darwin-arm64      ./cmd/siyin-app
+          GOOS=linux   GOARCH=amd64 go build -o dist/siyin-app-linux-amd64       ./cmd/siyin-app
+          GOOS=js      GOARCH=wasm  go build -o dist/siyin-app.wasm              ./cmd/siyin-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: siyin-next-builds
+          path: dist/
+
+  sidecar-syntax:
+    name: Sidecar Python Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: python -m compileall -q sidecar

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "gsv-tts-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:9881/mcp",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_SIYIN_CLIENT_TOKEN"
+      }
+    }
+  }
+}

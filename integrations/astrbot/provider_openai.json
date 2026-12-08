@@ -1,0 +1,11 @@
+{
+  "type": "openai_tts_api",
+  "id": "siyin_next_openai",
+  "enable": true,
+  "api_base": "http://127.0.0.1:9881/v1",
+  "api_key": "REPLACE_WITH_SIYIN_CLIENT_TOKEN",
+  "model": "siyin-v5turbo",
+  "voice": "si",
+  "response_format": "mp3",
+  "speed": 0.88
+}

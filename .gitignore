@@ -1,0 +1,53 @@
+# Binaries & build artifacts
+/bin/
+/dist/
+/build/
+/release/
+*.exe
+*.dll
+*.so
+*.dylib
+*.ipa
+*.apk
+*.aab
+*.dmg
+*.AppImage
+
+# Local runtime & private data (models, engines, user output, secrets)
+/app/engine/
+/app/models/
+/app/python/
+/app/tools/
+/app/out/
+/app/run/
+/app/logs/
+/data/
+/out/
+/logs/
+/config.json
+/siyin.json
+*.local.json
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.wav
+*.pcm
+*.mp3
+*.flac
+*.m4a
+*.ogg
+
+# Python sidecar cache
+__pycache__/
+*.py[cod]
+.venv/
+
+# Node / Bun / MyGo build cache
+node_modules/
+.mygo/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

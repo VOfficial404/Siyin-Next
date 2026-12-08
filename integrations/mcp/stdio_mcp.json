@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "gsv-tts": {
+      "command": "siyin",
+      "args": ["mcp"],
+      "env": {
+        "SIYIN_BASE_URL": "http://127.0.0.1:9881",
+        "SIYIN_API_KEY": "REPLACE_WITH_SIYIN_TOKEN"
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "type": "gptsovits_tts",
+  "id": "siyin_next_gptsovits",
+  "enable": true,
+  "api_url": "http://127.0.0.1:9881/tts",
+  "headers": {
+    "Authorization": "Bearer REPLACE_WITH_SIYIN_CLIENT_TOKEN"
+  },
+  "text_lang": "auto",
+  "speed_factor": 0.88,
+  "media_type": "wav"
+}

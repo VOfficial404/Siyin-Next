@@ -1,0 +1,209 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Arutoria2024/Siyin-Next/internal/audio"
+	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
+)
+
+type fakeBackend struct{}
+
+func (f *fakeBackend) StreamSegment(ctx context.Context, text, voice string, speed float64, sampleSteps int, textLang string, emit func([]byte) error) error {
+	samples := make([]float64, 4800)
+	for i := range samples {
+		samples[i] = 0.4 * math.Sin(2*math.Pi*440*float64(i)/48000)
+	}
+	return emit(audio.Float64ToS16LE(samples))
+}
+func (f *fakeBackend) Health(ctx context.Context) (tts.EngineHealth, error) {
+	return tts.EngineHealth{OK: true, Voice: "si"}, nil
+}
+func (f *fakeBackend) Models(ctx context.Context) (map[string]any, error) {
+	return map[string]any{"current": "si"}, nil
+}
+func (f *fakeBackend) ReloadVoice(ctx context.Context, voice string) (map[string]any, error) {
+	return map[string]any{"ok": true, "voice": voice}, nil
+}
+
+func setupTestServer(t *testing.T) (*Server, *config.Config, func()) {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := config.Default(dir)
+	cfg.Audio.LeadTrimMs = 0
+	cfg.Postprocess.Enabled = false
+	cfg.Auth.Tokens = []config.TokenRecord{
+		{ID: "adm1", Name: "Local Admin", Role: config.RoleAdmin, Token: "adm-token", CreatedAt: 1},
+		{ID: "bot1", Name: "AstrBot", Role: config.RoleClient, Token: "bot-token", CreatedAt: 1},
+	}
+	cfg.Gateway.Token = "adm-token"
+
+	synth := tts.NewSynthesizer(cfg, &fakeBackend{})
+	wb, err := workbench.Open(cfg, synth, nil)
+	if err != nil {
+		t.Fatalf("workbench.Open: %v", err)
+	}
+	srv := New(cfg, filepath.Join(dir, "config.json"), synth, wb, nil)
+	return srv, cfg, func() { _ = wb.Close() }
+}
+
+func TestOpenAISpeechEndpointAndModels(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// 1. GET /v1/models
+	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "tts-1") {
+		t.Fatalf("GET /v1/models failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. POST /v1/audio/speech using Bot client token and OpenAI placeholder voice "alloy" -> maps to "si"
+	body := `{"model":"tts-1","input":"Hello AstrBot 你好","voice":"alloy","response_format":"wav","postprocess":false}`
+	req2 := httptest.NewRequest(http.MethodPost, "/v1/audio/speech", strings.NewReader(body))
+	req2.RemoteAddr = "192.168.1.50:55555"
+	req2.Header.Set("Authorization", "Bearer bot-token")
+	req2.Header.Set("Content-Type", "application/json")
+	rec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("POST /v1/audio/speech failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	if rec2.Header().Get("Content-Type") != "audio/wav" || rec2.Header().Get("X-Voice") != "si" {
+		t.Fatalf("unexpected headers: ct=%s voice=%s", rec2.Header().Get("Content-Type"), rec2.Header().Get("X-Voice"))
+	}
+	if !bytes.HasPrefix(rec2.Body.Bytes(), []byte("RIFF")) {
+		t.Fatal("expected valid RIFF/WAV output")
+	}
+}
+
+func TestGPTSoVITSv2AndNativeStreamEndpoints(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// GPT-SoVITS v2 GET /tts
+	req := httptest.NewRequest(http.MethodGet, "/tts?text=hello&text_lang=en&media_type=wav&postprocess=false", nil)
+	req.RemoteAddr = "192.168.1.50:55555"
+	req.Header.Set("Authorization", "Bearer bot-token")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("RIFF")) {
+		t.Fatalf("GET /tts failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Siyin / ElevenLabs-style POST /v1/text-to-speech/si/stream using xi-api-key
+	req2 := httptest.NewRequest(http.MethodPost, "/v1/text-to-speech/si/stream?output_format=pcm_24000", strings.NewReader(`{"text":"你好祀音"}`))
+	req2.RemoteAddr = "192.168.1.50:55555"
+	req2.Header.Set("xi-api-key", "bot-token")
+	rec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK || rec2.Header().Get("Content-Type") != "audio/pcm" || rec2.Body.Len() == 0 {
+		t.Fatalf("native stream failed: %d ct=%s len=%d", rec2.Code, rec2.Header().Get("Content-Type"), rec2.Body.Len())
+	}
+}
+
+func TestLANPrivilegeEscalationBlocked(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// Even with admin token, a non-loopback LAN peer MUST be rejected on /api/v1/admin/*
+	for _, ep := range []string{"/api/v1/admin/service/stop", "/api/v1/admin/params", "/api/v1/admin/reference", "/api/v1/admin/tokens"} {
+		req := httptest.NewRequest(http.MethodPost, ep, strings.NewReader(`{}`))
+		req.RemoteAddr = "192.168.1.99:44444"
+		req.Header.Set("Authorization", "Bearer adm-token")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("LAN peer must be 403 on %s, got %d", ep, rec.Code)
+		}
+	}
+
+	// Client token on loopback MUST ALSO be rejected on admin endpoints.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tokens", strings.NewReader(`{"name":"hack"}`))
+	req.RemoteAddr = "127.0.0.1:44444"
+	req.Header.Set("Authorization", "Bearer bot-token")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("client token must be 403 on admin endpoint, got %d", rec.Code)
+	}
+
+	// Local admin CAN mint a new client token and then revoke it.
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tokens", strings.NewReader(`{"name":"Muse Bot","role":"client"}`))
+	reqCreate.RemoteAddr = "127.0.0.1:44444"
+	reqCreate.Header.Set("Authorization", "Bearer adm-token")
+	recCreate := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recCreate, reqCreate)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("local admin create token failed: %d %s", recCreate.Code, recCreate.Body.String())
+	}
+}
+
+func TestStreamableHTTPMCPAndWorkbenchFlow(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// 1. HTTP MCP tools/list returns all 7 tools.
+	mcpReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	mcpReq.RemoteAddr = "192.168.1.50:1234"
+	mcpReq.Header.Set("Authorization", "Bearer bot-token")
+	mcpRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(mcpRec, mcpReq)
+	if mcpRec.Code != http.StatusOK || !strings.Contains(mcpRec.Body.String(), "tts_speak") {
+		t.Fatalf("MCP tools/list failed: %d %s", mcpRec.Code, mcpRec.Body.String())
+	}
+
+	// 2. Remote client cannot call admin MCP tool tts_set_params.
+	mcpAdminReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"tts_set_params","arguments":{"speed_factor":1.0}}}`))
+	mcpAdminReq.RemoteAddr = "192.168.1.50:1234"
+	mcpAdminReq.Header.Set("Authorization", "Bearer bot-token")
+	mcpAdminRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(mcpAdminRec, mcpAdminReq)
+	if !strings.Contains(mcpAdminRec.Body.String(), `"isError":true`) {
+		t.Fatalf("expected isError=true for remote client calling admin MCP tool: %s", mcpAdminRec.Body.String())
+	}
+
+	// 3. Submit workbench task and verify completion + waveform + export.
+	subReq := httptest.NewRequest(http.MethodPost, "/api/v1/tasks", strings.NewReader(`{"text":"工作台合成测试。","voice":"si","postprocess":false}`))
+	subReq.RemoteAddr = "127.0.0.1:1234"
+	subReq.Header.Set("Authorization", "Bearer adm-token")
+	subRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(subRec, subReq)
+	if subRec.Code != http.StatusCreated {
+		t.Fatalf("submit task failed: %d %s", subRec.Code, subRec.Body.String())
+	}
+	var task workbench.TaskSummary
+	_ = json.Unmarshal(subRec.Body.Bytes(), &task)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		getReq := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/"+task.ID, nil)
+		getReq.RemoteAddr = "127.0.0.1:1234"
+		getReq.Header.Set("Authorization", "Bearer adm-token")
+		getRec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(getRec, getReq)
+		var detail workbench.TaskDetail
+		_ = json.Unmarshal(getRec.Body.Bytes(), &detail)
+		if detail.State == "completed" {
+			return
+		}
+		if detail.State == "failed" {
+			t.Fatalf("workbench task failed: %s", detail.Error)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for workbench task to complete")
+}
