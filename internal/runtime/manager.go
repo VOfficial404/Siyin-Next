@@ -314,7 +314,7 @@ func (m *Manager) waitHealth(ctx context.Context, url string, timeout time.Durat
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(1 * time.Second):
+		case <-time.After(150 * time.Millisecond):
 		}
 	}
 	return false

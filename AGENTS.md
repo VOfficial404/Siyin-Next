@@ -21,7 +21,7 @@
 | `internal/api/` | 共享零依赖 DTO（Task / GPU / Upstream / `AppUpdateStatus` / `UpdateConfigRequest`） | **严禁**引入第三方依赖或 SQLite |
 | `internal/config/` | 配置加载、旧版迁移、`@APP_ROOT@` 展开、OS AppData / `portable.flag` / `sidecar/` 路径解析、`NetworkConfig.AllowRemoteAdmin`、`UpdateConfig`、动态扫描上游 `models/voices/*/manifest.json`、客户端 Profile 存储与 `EnsureLocalToken` | 纯 Go 标准库 |
 | `internal/auth/` | 角色分级（`admin` / `client`）多 Token 鉴权、吊销、可信反代 `X-Forwarded-For`、限流与防爆破 | 纯 Go 标准库 |
-| `internal/audio/` | WAV 读写、63-tap Blackman-sinc 抗混叠重采样（48k→24k）、FFmpeg 后处理与多格式转码、音频标准化导入 | 仅 `internal/config` |
+| `internal/audio/` | WAV 读写、对称 63-tap Blackman-sinc 抗混叠重采样（48k→24k）、`PolishAndTranscodePCM` 单次管道融合 FFmpeg 后处理与多格式转码（含 `FindFFmpeg`/`AvailableFormats` 缓存与并发信号量）、音频标准化导入 | 仅 `internal/config` |
 | `internal/tts/` | 中英不断词 `Segmenter`、`gsv.cpp` 客户端、流水线并发流式合成、跨进程 GPU 推理互斥锁 | 桌面/服务端 |
 | `internal/runtime/` | 跨平台托管 `text_sidecar` → `gsv_server` → 加载音色、`ResolveDevice` 自动 GPU 探测与无 GPU 自动 CPU 回退（含 CPU 线程与慢启动超时策略）、按所有权安全停进程、分卷安装器（含镜像前缀/代理与 SHA-256 校验）、Windows 局域网防火墙规则管理、`nvidia-smi` 遥测与 `doctor` | 仅桌面/服务端 |
 | `internal/workbench/` | 纯 Go SQLite（`modernc.org/sqlite`）作品库、断点续合、温控滞回（80°C/75°C）、非阻塞导出、波形与音频导入 | 仅桌面/服务端 |
@@ -36,6 +36,7 @@
 | `cmd/siyin-app/` | MyGo 跨五端客户端入口（`host_desktop.go` 内嵌本地服务+托盘+AppData/便携模式+Windows 单实例互斥锁；`host_remote.go` 纯客户端供 `js/android/ios`） | 五端 + WASM |
 | `scripts/` & `deploy/` | `gen_ico_from_logo.go`、`gen_winres.go`、`build-windows.ps1`、`setup-unix.sh`、`setup-cloud-cpu.sh`（Grok Bot 24/7 云电脑无 sudo CPU 安装）、`deploy-colab-gpu.sh` 与 `deploy/colab/Siyin_Next_Colab.ipynb`（按需云端 GPU Notebook，详见 `docs/cloud-and-cpu.md`） | 构建与云部署脚本 |
 | `Dockerfile` / `docker/` / `docker-compose*.yml` | 多阶段 Linux 服务端容器构建、入口脚本、标准与 NVIDIA GPU Compose 编排（详阅 `docs/docker-server.md`） | 服务器容器部署 |
+| `docs/` & 根文档 | 双语首页（`README.md` / `README.en.md`）、中英双语免责声明（`DISCLAIMER.md`）、架构总览（`docs/architecture.md`）、Bot 接入矩阵（`docs/bot-integrations.md`）、性能优化与基准（`docs/performance.md`）及各场景专题指南 | 文档与截图（`docs/images/`） |
 
 ---
 
@@ -68,7 +69,7 @@
    - 后台 goroutine 更新 UI Signal 必须通过 `ctx.Post(func() { ... })` 切回主线程。
    - UI 改动必须通过 `ui.NewTester` 同时验证桌面宽屏（`1200x800`）与移动窄屏（`390x844`）。
 6. **上游归属、免责声明与非侵入式 RP 定位**：
-   - 保留 `LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.md` 中的非官方二改定位、原仓库 `Arutoria2024/Siyin` 与上游组件出处声明以及完整免责声明；不得自行宣称第三方角色立绘、参考音频或模型权重已获公开商业再分发授权。
+   - 保留 `LICENSE`、`THIRD-PARTY-NOTICES.md`、`DISCLAIMER.md`、`README.md` 与 `README.en.md` 中的非官方二改定位、原仓库 `Arutoria2024/Siyin` 与上游组件出处声明以及完整免责声明；不得自行宣称第三方角色立绘、参考音频或模型权重已获公开商业再分发授权。
    - 任何面向 Bot 角色扮演（RP）的文档、UI 向导与 `SKILL*.md` 模板必须保持**零侵入发语音辅助**定位：只负责提取角色口语台词并调用 TTS 发语音，不得覆盖或重写用户已有的人设 Prompt、世界书或 RP Skill。
 
 ---

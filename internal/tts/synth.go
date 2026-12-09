@@ -76,14 +76,15 @@ func (s *Stats) recordRecent(r RecentStat) {
 
 // SynthRequest parameterizes a synthesis call.
 type SynthRequest struct {
-	Text        string
-	Voice       string
-	Speed       float64
-	SampleRate  int
-	PauseMs     *int
-	SampleSteps int
-	TextLang    string
-	Postprocess *bool
+	Text            string
+	Voice           string
+	Speed           float64
+	SampleRate      int
+	PauseMs         *int
+	SampleSteps     int
+	TextLang        string
+	Postprocess     *bool
+	SkipPostprocess bool // skip PolishPCM so caller can run fused 1-pass PolishAndTranscodePCM
 }
 
 // SegmentBackend abstracts the upstream engine for unit testing with mock backends.
@@ -499,6 +500,9 @@ func (s *Synthesizer) Synthesize(ctx context.Context, req SynthRequest) ([]byte,
 		return err
 	}); err != nil {
 		return nil, audio.PostprocessMetadata{}, err
+	}
+	if req.SkipPostprocess {
+		return buf.Bytes(), audio.PostprocessMetadata{Enabled: false}, nil
 	}
 	voice := req.Voice
 	if voice == "" {

@@ -18,6 +18,16 @@ type Resampler struct {
 	started bool
 }
 
+const (
+	defaultFIRHalf = 31
+	defaultFIRTaps = defaultFIRHalf*2 + 1 // 63 taps
+)
+
+var (
+	defaultTaps2x = designLowpassFIR(defaultFIRTaps, 2.0)
+	zeroPad31     [defaultFIRHalf]float64
+)
+
 // NewResampler initializes a streaming anti-aliased resampler.
 func NewResampler(srcRate, outRate int) *Resampler {
 	if srcRate <= 0 {
@@ -27,8 +37,13 @@ func NewResampler(srcRate, outRate int) *Resampler {
 		outRate = srcRate
 	}
 	ratio := float64(srcRate) / float64(outRate)
-	half := 31 // 63 taps total
-	taps := designLowpassFIR(half*2+1, ratio)
+	half := defaultFIRHalf // 63 taps total
+	var taps []float64
+	if math.Abs(ratio-2.0) < 1e-9 {
+		taps = defaultTaps2x
+	} else {
+		taps = designLowpassFIR(half*2+1, ratio)
+	}
 	return &Resampler{
 		srcRate: srcRate,
 		outRate: outRate,
@@ -86,7 +101,9 @@ func (r *Resampler) Convert(samples []float64, final bool) []float64 {
 
 	if !r.started && (len(samples) > 0 || final) {
 		// Pre-pad with half zeros so phase aligns cleanly at sample 0.
-		r.buf = make([]float64, r.half)
+		// Reserve room for rolling tail + final zero-pad (3*half) + chunk size
+		// so streaming chunks and the final flush never reallocate r.buf.
+		r.buf = make([]float64, r.half, r.half*3+len(samples))
 		r.pos = float64(r.half)
 		r.started = true
 	}
@@ -98,7 +115,11 @@ func (r *Resampler) Convert(samples []float64, final bool) []float64 {
 	}
 	if final {
 		// Append half zeros to flush tail through FIR kernel.
-		r.buf = append(r.buf, make([]float64, r.half)...)
+		if r.half == defaultFIRHalf {
+			r.buf = append(r.buf, zeroPad31[:]...)
+		} else {
+			r.buf = append(r.buf, make([]float64, r.half)...)
+		}
 	}
 
 	limit := float64(len(r.buf) - r.half)
@@ -107,39 +128,70 @@ func (r *Resampler) Convert(samples []float64, final bool) []float64 {
 	}
 
 	// Fast path for exact integer decimation (e.g. 48kHz -> 24kHz, ratio = 2.0):
-	// direct FIR convolution at integer center indices.
+	// exploit exact 63-tap FIR symmetry (taps[k] == taps[62-k]) to halve multiplies
+	// and use bounded window slicing + BCE hints to eliminate bounds checks.
 	isInt2 := math.Abs(r.ratio-2.0) < 1e-9
-	est := int(math.Floor((limit-r.pos)/r.ratio)) + 1
-	out := make([]float64, 0, max(est, 0))
+	var out []float64
 
-	if isInt2 {
-		for r.pos < limit {
-			c := int(math.Round(r.pos))
-			if c-r.half < 0 || c+r.half >= len(r.buf) {
-				break
+	if isInt2 && r.half == defaultFIRHalf && len(r.taps) == defaultFIRTaps {
+		taps := r.taps[:32]
+		_ = taps[31]
+		buf := r.buf
+		lim := len(buf) - defaultFIRHalf
+		c := int(math.Round(r.pos))
+		if c >= defaultFIRHalf && c < lim {
+			nOut := (lim-1-c)/2 + 1
+			out = make([]float64, nOut)
+			base := c - defaultFIRHalf
+			for i := range out {
+				win := buf[base : base+defaultFIRTaps]
+				_ = win[62]
+				acc := win[31] * taps[31]
+				for k := 0; k < 31; k++ {
+					acc += (win[k] + win[62-k]) * taps[k]
+				}
+				out[i] = acc
+				base += 2
 			}
-			var acc float64
-			base := c - r.half
-			for k, coeff := range r.taps {
-				acc += r.buf[base+k] * coeff
-			}
-			out = append(out, acc)
-			r.pos += r.ratio
+			c += nOut * 2
 		}
+		r.pos = float64(c)
 	} else {
 		// General ratio: filter at adjacent integer points and interpolate.
+		est := int(math.Floor((limit-r.pos)/r.ratio)) + 1
+		out = make([]float64, 0, max(est, 0))
+		half := r.half
+		nTaps := len(r.taps)
+		buf := r.buf
+		bufLen := len(buf)
+		symmetric := nTaps == half*2+1
 		for r.pos < limit-1 {
 			c0 := int(math.Floor(r.pos))
 			frac := r.pos - float64(c0)
-			if c0-r.half < 0 || c0+1+r.half >= len(r.buf) {
+			base0 := c0 - half
+			if base0 < 0 || base0+nTaps >= bufLen {
 				break
 			}
 			var acc0, acc1 float64
-			base0 := c0 - r.half
-			base1 := base0 + 1
-			for k, coeff := range r.taps {
-				acc0 += r.buf[base0+k] * coeff
-				acc1 += r.buf[base1+k] * coeff
+			win0 := buf[base0 : base0+nTaps]
+			win1 := buf[base0+1 : base0+1+nTaps]
+			if symmetric {
+				taps := r.taps[:half+1]
+				_ = win0[nTaps-1]
+				_ = win1[nTaps-1]
+				acc0 = win0[half] * taps[half]
+				acc1 = win1[half] * taps[half]
+				last := nTaps - 1
+				for k := 0; k < half; k++ {
+					coeff := taps[k]
+					acc0 += (win0[k] + win0[last-k]) * coeff
+					acc1 += (win1[k] + win1[last-k]) * coeff
+				}
+			} else {
+				for k, coeff := range r.taps {
+					acc0 += win0[k] * coeff
+					acc1 += win1[k] * coeff
+				}
 			}
 			out = append(out, acc0*(1.0-frac)+acc1*frac)
 			r.pos += r.ratio

@@ -615,14 +615,14 @@ func (s *Server) handleOpenAISpeech(w http.ResponseWriter, r *http.Request, p au
 		f := false
 		pp = &f
 	}
-	pcm, meta, err := s.synth.Synthesize(r.Context(), tts.SynthRequest{
-		Text: text, Voice: voice, Speed: speed, SampleRate: sr, TextLang: lang, Postprocess: pp,
+	pcm, _, err := s.synth.Synthesize(r.Context(), tts.SynthRequest{
+		Text: text, Voice: voice, Speed: speed, SampleRate: sr, TextLang: lang, Postprocess: pp, SkipPostprocess: true,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	encoded, mime, err := audio.TranscodePCM(r.Context(), pcm, sr, format, cfg)
+	encoded, mime, meta, err := audio.PolishAndTranscodePCM(r.Context(), pcm, sr, format, cfg, voice, pp)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -734,13 +734,13 @@ func (s *Server) handleGPTSoVITSv2(w http.ResponseWriter, r *http.Request, p aut
 		pp = &f
 	}
 	pcm, _, err := s.synth.Synthesize(r.Context(), tts.SynthRequest{
-		Text: text, Voice: voice, Speed: speed, SampleRate: sr, TextLang: lang, Postprocess: pp,
+		Text: text, Voice: voice, Speed: speed, SampleRate: sr, TextLang: lang, Postprocess: pp, SkipPostprocess: true,
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	encoded, mime, err := audio.TranscodePCM(r.Context(), pcm, sr, mediaType, cfg)
+	encoded, mime, meta, err := audio.PolishAndTranscodePCM(r.Context(), pcm, sr, mediaType, cfg, voice, pp)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -751,6 +751,11 @@ func (s *Server) handleGPTSoVITSv2(w http.ResponseWriter, r *http.Request, p aut
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Voice", voice)
 	w.Header().Set("X-Sample-Rate", strconv.Itoa(sr))
+	if meta.Enabled {
+		w.Header().Set("X-Postprocess", "finished")
+	} else {
+		w.Header().Set("X-Postprocess", "raw")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(encoded)
 }
@@ -1781,13 +1786,13 @@ func (o *inProcessMCPOps) Speak(ctx context.Context, args map[string]any) (any, 
 		pp = &f
 	}
 	start := time.Now()
-	pcm, meta, err := o.srv.synth.Synthesize(ctx, tts.SynthRequest{
-		Text: text, Voice: voice, Speed: speed, SampleRate: 24000, TextLang: lang, Postprocess: pp,
+	pcm, _, err := o.srv.synth.Synthesize(ctx, tts.SynthRequest{
+		Text: text, Voice: voice, Speed: speed, SampleRate: 24000, TextLang: lang, Postprocess: pp, SkipPostprocess: true,
 	})
 	if err != nil {
 		return nil, err
 	}
-	encoded, mime, err := audio.TranscodePCM(ctx, pcm, 24000, format, cfg)
+	encoded, mime, meta, err := audio.PolishAndTranscodePCM(ctx, pcm, 24000, format, cfg, voice, pp)
 	if err != nil {
 		return nil, err
 	}

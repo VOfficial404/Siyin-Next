@@ -27,7 +27,10 @@ func AcquireGPULock(ctx context.Context, name string) (func(), error) {
 
 	select {
 	case ch <- struct{}{}:
-		return func() { <-ch }, nil
+		var once sync.Once
+		return func() {
+			once.Do(func() { <-ch })
+		}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

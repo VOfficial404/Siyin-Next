@@ -42,10 +42,16 @@ func NewEngineClient(cfg *config.Config) *EngineClient {
 	if timeout < MinEngineTimeout {
 		timeout = MinEngineTimeout
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 16
+	transport.MaxIdleConnsPerHost = 16
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.DisableCompression = true
 	return &EngineClient{
 		cfg: cfg,
 		httpClient: &http.Client{
-			Timeout: timeout,
+			Timeout:   timeout,
+			Transport: transport,
 		},
 	}
 }
