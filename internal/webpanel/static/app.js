@@ -35,11 +35,11 @@
     },
   };
 
-  const ASTRBOT_RP_PROMPT = [
-    '你正在进行沉浸式角色扮演。你的文字回复可以包含简短的动作/神态描写（用 *动作* 或 （神态） 包裹），但开口说出的台词必须自然口语化：',
-    '1. 每次发言的口语台词尽量控制在 1~3 句（30~120 字），避免大段书面说明或 Markdown 列表。',
-    '2. 适当使用中文逗号、省略号和语气词，让「祀」的语音停顿更像真人聊天。',
-    '3. 严禁把动作描写写进纯台词里，也不要在台词中出现 Emoji 或代码符号。',
+  const ASTRBOT_RP_VOICE_ADDON = [
+    '【发语音附加规则（不改动既有人设与文风）】',
+    '1. 保持你原有的角色设定与文字回复不变，可继续保留 *动作* / （神态） 等旁白描写。',
+    '2. 仅在需要发出语音时，只把角色真正开口说的口语台词送入语音合成，跳过 *动作*、括号旁白、Markdown 与 Emoji。',
+    '3. 单条语音台词尽量控制在 1~3 句自然口语（约 15~120 字），善用逗号与省略号保留真实停顿感。',
   ].join('\n');
 
   const ASTRBOT_RP_REGEX = '(\\*[^*]*\\*|（[^）]*）|\\([^)]*\\)|【[^】]*】|\\[[^\\]]*\\]|`[^`]*`)';
@@ -777,21 +777,23 @@
     if (roleplay) {
       return [
         '---',
-        'name: siyin-roleplay-voice',
-        'description: 角色扮演专用语音技能：使用「祀音 (Siyin-Next)」以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。',
+        'name: siyin-voice-addon',
+        'description: 纯发语音附加技能（不改原有人设与剧情）：配合你已有的 RP Prompt / Skill / MCP 使用，仅在需要发语音条时剥离 *动作*/（旁白）、按情绪选语速并以「祀 (si)」音色合成 MP3 发送。',
         '---',
         '',
-        `# 祀音 (Siyin-Next) 角色扮演语音技能（${agentName}）`,
+        `# 祀音 (Siyin-Next) 纯发语音附加技能（${agentName} · RP 共存版）`,
         '',
-        '进行角色扮演对话时，遵守以下语音演出规范：',
+        '> **非侵入式外挂**：本技能不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时负责把角色口语台词转成 MP3 发送。',
         '',
-        '1. **台词与动作分离**：文字回复中可以保留 `*动作*`、`（神态）` 等氛围描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。',
-        '2. **短句自然聊天**：每次语音台词控制在 15~120 字（1~3 句），用中文逗号、省略号和语气词保留真实呼吸感。',
-        '3. **按情绪微调语速 (`speed`)**：',
+        '触发发语音条时，仅需遵守以下语音辅助规范：',
+        '',
+        '1. **只朗读口语台词（台词与动作分离）**：保留你原有 RP 输出中的 `*动作*`、`（旁白）` 等描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先跳过星号动作、括号旁白、Markdown 符号与 Emoji。',
+        '2. **短句自然节奏**：单条语音台词控制在 15~120 字（1~3 句），用中文逗号、省略号和语气词保留真实停顿感。',
+        '3. **可选：按情绪微调语速 (`speed`)**：',
         '   - 低语 / 认真 / 安慰：`0.82`',
         '   - 日常自然对话（祀默认推荐）：`0.88`',
         '   - 开心 / 撒娇 / 俏皮：`0.95`',
-        '4. **在终端合成语音并发送**：',
+        '4. **在终端合成 MP3 语音条并发送**：',
         '',
         '```bash',
         `curl -sS -X POST "${base}/v1/audio/speech" \\`,
@@ -835,21 +837,21 @@
     if (roleplay) {
       return [
         '---',
-        'name: siyin-roleplay-voice-cpu',
-        'description: Grok Bot 云电脑本机 CPU 角色扮演语音技能（24/7 免穿透）：直连本机 127.0.0.1:9881 以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。',
+        'name: siyin-voice-addon-cpu',
+        'description: Grok Bot 云电脑本机 CPU 纯发语音附加技能（24/7 免穿透，不改原有人设与剧情）：直连本机 127.0.0.1:9881，仅在需要发语音条时剥离 *动作*/（旁白）并以「祀 (si)」音色合成 MP3 发送。',
         '---',
         '',
-        '# 祀音 (Siyin-Next) 云电脑本机 CPU 角色扮演语音技能（Grok Bot）',
+        '# 祀音 (Siyin-Next) 云电脑本机 CPU 纯发语音附加技能（Grok Bot · RP 共存版）',
         '',
-        '本技能直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（`http://127.0.0.1:9881`），无需公网隧道或 Tailscale，24/7 常驻不掉线。',
+        '> **非侵入式外挂**：本技能不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时负责把角色口语台词转成 MP3 发送；直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（`http://127.0.0.1:9881`），无需公网隧道或 Tailscale，24/7 常驻不掉线。',
         '',
-        '1. **台词与动作分离**：文字回复中可保留 `*动作*`、`（神态）` 等描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。',
-        '2. **短句适配 CPU 推理速度**：CPU 模式下 5 秒语音约需 15~40 秒，单次语音台词建议控制在 15~80 字（1~2 句），并务必带上 `--max-time 180` 防止超时。',
-        '3. **按情绪微调语速 (`speed`)**：',
+        '1. **只朗读口语台词（台词与动作分离）**：保留你原有 RP 输出中的 `*动作*`、`（旁白）` 等描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先跳过星号动作、括号旁白、Markdown 符号与 Emoji。',
+        '2. **短句适配 CPU 推理速度**：CPU 模式下 5 秒语音约需 15~40 秒，单条语音台词建议控制在 15~80 字（1~2 句），并务必带上 `--max-time 180` 防止超时。',
+        '3. **可选：按情绪微调语速 (`speed`)**：',
         '   - 低语 / 认真 / 安慰：`0.82`',
         '   - 日常自然对话（祀默认推荐）：`0.88`',
         '   - 开心 / 撒娇 / 俏皮：`0.95`',
-        '4. **在云电脑本机终端合成语音并发送**：',
+        '4. **在云电脑本机终端合成 MP3 语音条并发送**：',
         '',
         '```bash',
         'TOKEN="${SIYIN_API_KEY:-${SIYIN_TOKEN:-$(cat "$HOME/.local/share/siyin-next/.bot_token" 2>/dev/null || echo \'<填入云电脑启动时打印的Token>\')}}"',
@@ -1010,15 +1012,15 @@
 
       const rpBlock = rp ? `
         <div class="hairline"></div>
-        <h4 class="panel-title">角色扮演 (RP) 语音调优清单</h4>
-        <p class="muted-sm">推荐参数：私聊 prob=100 · 群聊 prob=35 · cooldown=5s · text_limit=180 · 语速 0.88x（温柔 0.82 / 俏皮 0.95）。</p>
-        ${kvRowHTML('过滤 *动作* / （旁白）防念出正则（填进 TTS 插件过滤规则）', ASTRBOT_RP_REGEX, 'astr-rp-regex')}
+        <h4 class="panel-title">角色扮演 (RP) 发语音附加包（不改原有人设）</h4>
+        <p class="muted-sm">无需改动你已有的人设 Prompt，仅在末尾追加以下发语音辅助规则（只朗读口语台词，跳过 *动作*/括号旁白）。推荐触发：私聊 prob=100 · 群聊 prob=35 · cooldown=5s · text_limit=180 · 语速 0.88x（低语 0.82 / 俏皮 0.95）。</p>
+        ${kvRowHTML('可选：过滤 *动作* / （旁白）防念出正则（填进 TTS 插件过滤规则）', ASTRBOT_RP_REGEX, 'astr-rp-regex')}
         <div class="code-box">
-          <div class="muted-xs">人设附加提示词（追加到 AstrBot 人格 System Prompt）：</div>
-          <pre class="pre-wrap">${escHtml(ASTRBOT_RP_PROMPT)}</pre>
+          <div class="muted-xs">发语音附加规则（无需改动既有人设，仅在 System Prompt 末尾追加）：</div>
+          <pre class="pre-wrap">${escHtml(ASTRBOT_RP_VOICE_ADDON)}</pre>
         </div>
         <div class="btn-group">
-          <button type="button" class="btn btn-primary btn-sm" data-bot-copy="astr-rp-prompt">复制 RP 人设提示词</button>
+          <button type="button" class="btn btn-primary btn-sm" data-bot-copy="astr-rp-prompt">复制发语音附加规则</button>
         </div>` : '';
 
       body.innerHTML = subTabs + mainCfg + rpBlock;
@@ -1036,7 +1038,7 @@
       if (state.botSubMode === 0) {
         const cpuSkill = buildGrokLocalCPUSkillMarkdown(rp);
         const step2 = rp
-          ? '2. 导入下方「云电脑本机 CPU 角色扮演 SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180 与情绪语速表）：'
+          ? '2. 导入下方「纯发语音附加 SKILL.md（RP 共存版）」：不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时生效（直连 127.0.0.1:9881，已配 --max-time 180 与可选情绪语速）：'
           : '2. 导入下方「云电脑本机 CPU SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180）：';
         body.innerHTML = `
           ${subTabs}
@@ -1058,7 +1060,7 @@
       } else if (state.botSubMode === 1) {
         const mdPreview = buildSkillMarkdown('Grok Bot', rp, true);
         const step2 = rp
-          ? '2. 导入下方「角色扮演专用 SKILL-roleplay.md」（已内置动作剥离与情绪语速映射）：'
+          ? '2. 导入下方「纯发语音附加 SKILL-roleplay.md（RP 共存版）」：不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时把口语台词转成 MP3 发送：'
           : '2. 导入下方标准 Agent Skill（SKILL.md）：';
         body.innerHTML = `
           ${subTabs}
@@ -1071,9 +1073,12 @@
           </div>`;
       } else {
         const mcpPreview = buildMCPJSON(true);
+        const mcpIntro = rp
+          ? '在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。不改动你已有的人设 Prompt / Skill，仅在需要发语音条时把剥离 <code>*动作*</code>/<code>（旁白）</code> 后的纯口语台词传给 <code>tts_speak(format="mp3", speed_factor=0.88, return_audio=true)</code>（可选语速：0.82 / 0.88 / 0.95）：'
+          : '在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 <code>tts_speak</code> 可传 <code>format: "mp3"</code> 与 <code>return_audio: true</code> 直接获取音频块。';
         body.innerHTML = `
           ${subTabs}
-          <p class="muted-sm">在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 <code>tts_speak</code> 可传 <code>format: "mp3"</code> 与 <code>return_audio: true</code> 直接获取音频块。</p>
+          <p class="muted-sm">${mcpIntro}</p>
           ${kvRowHTML('MCP Endpoint URL', base + '/mcp', 'mcp-url')}
           ${kvRowHTML('Authorization Header', 'Bearer ' + tokDisplay, 'mcp-auth')}
           <div class="code-box"><pre class="pre-wrap">${escHtml(mcpPreview)}</pre></div>
@@ -1096,7 +1101,7 @@
         const mdPreview = buildSkillMarkdown(agentName, rp, true);
         const step1 = '1. Meta Muse 运行在云端 Secure VM，请先在左侧「远程隧道」填入公网 HTTPS 隧道地址（推荐 cloudflared）。';
         const step2 = rp
-          ? '2. 导入下方「角色扮演专用 SKILL-roleplay.md」（已内置动作剥离与情绪语速映射）：'
+          ? '2. 导入下方「纯发语音附加 SKILL-roleplay.md（RP 共存版）」：不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时把口语台词转成 MP3 发送：'
           : '2. 导入下方标准 Agent Skill（SKILL.md）：';
         body.innerHTML = `
           ${subTabs}
@@ -1109,9 +1114,12 @@
           </div>`;
       } else {
         const mcpPreview = buildMCPJSON(true);
+        const mcpIntro = rp
+          ? '添加自定义 Streamable HTTP MCP。不改动你已有的人设 Prompt / Skill，仅在需要发语音条时把剥离 <code>*动作*</code>/<code>（旁白）</code> 后的纯口语台词传给 <code>tts_speak(format="mp3", speed_factor=0.88, return_audio=true)</code>（可选语速：0.82 / 0.88 / 0.95）：'
+          : '添加自定义 Streamable HTTP MCP。调用 <code>tts_speak</code> 可传 <code>format: "mp3"</code> 与 <code>return_audio: true</code> 直接获取音频块。';
         body.innerHTML = `
           ${subTabs}
-          <p class="muted-sm">添加自定义 Streamable HTTP MCP。调用 <code>tts_speak</code> 可传 <code>format: "mp3"</code> 与 <code>return_audio: true</code> 直接获取音频块。</p>
+          <p class="muted-sm">${mcpIntro}</p>
           ${kvRowHTML('MCP Endpoint URL', base + '/mcp', 'mcp-url')}
           ${kvRowHTML('Authorization Header', 'Bearer ' + tokDisplay, 'mcp-auth')}
           <div class="code-box"><pre class="pre-wrap">${escHtml(mcpPreview)}</pre></div>
@@ -1127,7 +1135,7 @@
       body.innerHTML = `
         <p class="muted-sm">粘贴到 Claude Desktop / Cursor / Antigravity 的 MCP 配置中，直接调用 <code>tts_speak</code> 等语音工具：</p>
         <div class="code-box"><pre class="pre-wrap">${escHtml(mcpPreview)}</pre></div>
-        ${rp ? '<p class="muted-sm">RP 提示：要求模型仅把纯口语台词传入 <code>tts_speak(text=..., format="mp3", speed_factor=0.88)</code>，先剔除 <code>*动作*</code> 与 <code>（旁白）</code>。</p>' : ''}
+        ${rp ? '<p class="muted-sm">RP 发语音附加提示：无需改动你已有的人设 Prompt / Skill，仅在需要发语音条时把剥离 <code>*动作*</code> 与 <code>（旁白）</code> 后的纯口语台词传入 <code>tts_speak(text=..., format="mp3", speed_factor=0.88)</code>（可选语速：0.82 / 0.88 / 0.95）。</p>' : ''}
         <div class="btn-group">
           <button type="button" class="btn btn-primary btn-sm" data-bot-copy="mcp-json">复制 Streamable HTTP MCP 配置</button>
           <button type="button" class="btn btn-sm" data-bot-copy="stdio-cmd">复制本机 stdio 命令</button>
@@ -1157,7 +1165,7 @@
       case 'astr-gsv-url': copyText(base + '/tts', 'GPT-SoVITS 端点'); break;
       case 'astr-gsv-token-url': copyText(base + '/tts?token=' + tok, '带 Token URL'); break;
       case 'astr-rp-regex': copyText(ASTRBOT_RP_REGEX, 'RP 过滤正则'); break;
-      case 'astr-rp-prompt': copyText(ASTRBOT_RP_PROMPT, 'RP 人设提示词'); break;
+      case 'astr-rp-prompt': copyText(ASTRBOT_RP_VOICE_ADDON, '发语音附加规则'); break;
       case 'cloud-cpu-cmd': copyText(CLOUD_CPU_INSTALL_CMD, '云电脑 CPU 一键安装命令'); break;
       case 'cloud-cpu-local': copyText('bash scripts/setup-cloud-cpu.sh --all', 'setup-cloud-cpu.sh 命令'); break;
       case 'grok-cpu-skill': copyText(buildGrokLocalCPUSkillMarkdown(rp), rp ? 'SKILL-local-cpu-roleplay.md' : 'SKILL-local-cpu.md'); break;

@@ -6,8 +6,8 @@
 
 ## 1. 项目定位与仓库边界
 
-- **定位**：跨平台（Windows / macOS / Linux / Android / iOS / WebAssembly）本地语音工作台、统一 CLI（`siyin`）与多协议 Bot TTS 网关（支持 AstrBot / Muse / Grok Bot / OpenAI TTS / GPT-SoVITS v2 / ElevenLabs 风格流式 / 双模 MCP）。
-- **上游出处**：衍生自 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)（MIT），底层推理引擎为 [KakaruHayate/gsv.cpp](https://github.com/KakaruHayate/gsv.cpp) + [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)，跨平台 GUI 使用 [MyGo](https://mygo.run/)（`github.com/egoist/mygo` v1.0.0-beta.7 纯 Go Native UI）。
+- **非官方二改定位**：本项目 **Siyin-Next** 仅为基于 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)（MIT License）的**非官方社区二次修改与衍生项目**，专注修改与扩展**跨平台客户端（MyGo Native UI）、内嵌 Web 控制台、统一 CLI（`siyin`）、多协议 Bot / MCP TTS 网关（AstrBot / Meta Muse / Grok Bot / OpenAI TTS / GPT-SoVITS v2 / ElevenLabs 风格流式 / 双模 MCP）以及服务器/云端部署脚本**。
+- **上游边界与非侵入式 RP 定位**：底层推理引擎为 [KakaruHayate/gsv.cpp](https://github.com/KakaruHayate/gsv.cpp) + [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)，跨平台 GUI 使用 [MyGo](https://mygo.run/)（`github.com/egoist/mygo` v1.0.0-beta.7 纯 Go Native UI）。本仓库**不包含、不修改，也不主张**上游音色权重（`si`/「祀」）、参考音频、`gsv.cpp` 或 `GPT-SoVITS` 的版权；面向角色扮演（RP）场景时仅定位为**不改动用户现有人设 Prompt / 世界书 / Skill / MCP 的零侵入发语音辅助插件**（见 `docs/roleplay-guide.md`）。
 - **控制面与推理面分离**：
   - 本仓库自有代码（Go）：`cmd/`、`internal/`、`integrations/`、`mygo.config.ts`、`.github/workflows/`
   - 上游同步受管路径（由 `upstream/lock.json` 与 `siyin sync` 管理）：`sidecar/`、`upstream/voices/`、`docs/runtime-lock.json`、`docs/人声呼吸抑制与EQ处理规范.md`、`docs/licenses/`
@@ -67,8 +67,9 @@
    - 对非 `comparable` 类型（slice、含 slice/map 的 struct）监听重绘必须用 `ui.Effect`，不要用 `ui.Watch`。
    - 后台 goroutine 更新 UI Signal 必须通过 `ctx.Post(func() { ... })` 切回主线程。
    - UI 改动必须通过 `ui.NewTester` 同时验证桌面宽屏（`1200x800`）与移动窄屏（`390x844`）。
-6. **上游归属与素材合规**：
-   - 保留 `LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.md` 中的原仓库 `Arutoria2024/Siyin` 与上游组件出处声明；不得自行宣称第三方角色立绘/模型已获公开商业再分发授权。
+6. **上游归属、免责声明与非侵入式 RP 定位**：
+   - 保留 `LICENSE`、`THIRD-PARTY-NOTICES.md`、`README.md` 中的非官方二改定位、原仓库 `Arutoria2024/Siyin` 与上游组件出处声明以及完整免责声明；不得自行宣称第三方角色立绘、参考音频或模型权重已获公开商业再分发授权。
+   - 任何面向 Bot 角色扮演（RP）的文档、UI 向导与 `SKILL*.md` 模板必须保持**零侵入发语音辅助**定位：只负责提取角色口语台词并调用 TTS 发语音，不得覆盖或重写用户已有的人设 Prompt、世界书或 RP Skill。
 
 ---
 
@@ -99,7 +100,7 @@
 
 1. 优先复用现有标准协议（OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`、ElevenLabs 兼容流式、HTTP MCP），尽量不为了单个 Bot 增加碎片化私有端点。
 2. 若新 Bot 需要特殊 header、字段别名或音频格式，在 `internal/gateway/server.go` 做兼容映射并补 `internal/gateway/server_test.go` 契约测试。
-3. 在 `integrations/<bot-name>/` 下提供脱敏配置模板与 `README.md`，并在其中统一示范使用 `client` 角色独立 Token（严禁示范用 `admin` Token 给外部 Bot）。
+3. 在 `integrations/<bot-name>/` 下提供脱敏配置模板与 `README.md`，并在其中统一示范使用 `client` 角色独立 Token（严禁示范用 `admin` Token 给外部 Bot）；涉及角色扮演（RP）的辅助 Skill 必须遵循 `docs/roleplay-guide.md` 的零侵入发语音辅助规范。
 
 ### SOP D：发版与多平台构建
 

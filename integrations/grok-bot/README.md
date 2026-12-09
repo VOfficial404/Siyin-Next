@@ -1,6 +1,7 @@
 # Grok Bot 接入祀音 (Siyin-Next) 指南
 
 > 适用于 **Grok Bot**（官方桌面 / 持久化 Linux 云端 Bot Computer，v1.7+ 原生支持 Private Skills、Tailscale 与 MCP Apps）。
+> **定位说明**：Siyin-Next 是基于 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin) 的非官方社区二改客户端与多协议网关；以下 RP 模板均为**零侵入发语音辅助插件**，不会改动或覆盖你已有的人设 Prompt、世界书或其它 RP Skill（详阅 [docs/roleplay-guide.md](../../docs/roleplay-guide.md)）。
 
 Siyin-Next 为 Grok Bot 提供**两种互补的接入模式**，你可以按自己的硬件与使用习惯二选一（甚至同时备着）：
 
@@ -45,7 +46,7 @@ bash ~/Siyin-Next/scripts/setup-cloud-cpu.sh --stop     # 停止守护进程
 
 将同目录的 [SKILL-local-cpu.md](SKILL-local-cpu.md) 添加为 Grok Bot 的 Private Skill（或直接把内容发给 Grok Bot 保存为技能）。该技能内置了：
 - `http://127.0.0.1:9881` 本机直连与 `--max-time 180` 防超时配置；
-- **日常语音**与 **角色扮演 (RP)** 双规范（自动剥离 `*动作*` / 括号旁白，按情绪微调语速 `0.82 / 0.88 / 0.95`）；
+- **日常语音**与 **RP 零侵入发语音辅助**双规范（不改动你已有的人设与剧情，仅在发语音时剥离 `*动作*` / 括号旁白，并可按情绪微调语速 `0.82 / 0.88 / 0.95`）；
 - 云电脑重启后的健康检查与自动恢复指令。
 
 ---
@@ -70,8 +71,10 @@ bash ~/Siyin-Next/scripts/setup-cloud-cpu.sh --stop     # 停止守护进程
 ### 第二步：二选一完成接入
 
 #### 方案 A：导入 `SKILL.md`（推荐，直接发 MP3 语音消息）
-1. 在 Siyin-Next「接入 Bot → Grok Bot」一键签发只读专属 Key，并点击「复制 SKILL.md」或「导出 SKILL.md」（日常版见 [SKILL.md](SKILL.md)，角色扮演版见 [SKILL-roleplay.md](SKILL-roleplay.md)）。
-2. 在 Grok Bot 新建 Private Skill（或直接把内容发给 Grok Bot 让它保存为技能），即可说：“用祀的声音给我发一条语音问候”。
+1. 在 Siyin-Next「接入 Bot → Grok Bot」一键签发只读专属 Key，并点击「复制 SKILL.md」或「导出 SKILL.md」（日常版见 [SKILL.md](SKILL.md)，零侵入 RP 发语音辅助版见 [SKILL-roleplay.md](SKILL-roleplay.md)）。
+2. 在 Grok Bot 新建 Private Skill（或直接把内容发给 Grok Bot 让它保存为技能）：
+   - 日常场景可直接说：“用祀的声音给我发一条语音问候”；
+   - 已有 RP 人设/Skill 的用户无需修改原设定，只需在需要时让角色附带语音条即可，完整技巧见 [docs/roleplay-guide.md](../../docs/roleplay-guide.md)。
 
 #### 方案 B：Connect apps 接入远端 Streamable HTTP MCP
 1. 在 Grok Bot 的 `Connect apps` 添加自定义 MCP：

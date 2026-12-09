@@ -40,10 +40,10 @@ var botTargets = []botMeta{
 }
 
 const (
-	astrbotRPPrompt = `你正在进行沉浸式角色扮演。你的文字回复可以包含简短的动作/神态描写（用 *动作* 或 （神态） 包裹），但开口说出的台词必须自然口语化：
-1. 每次发言的口语台词尽量控制在 1~3 句（30~120 字），避免大段书面说明或 Markdown 列表。
-2. 适当使用中文逗号、省略号和语气词，让「祀」的语音停顿更像真人聊天。
-3. 严禁把动作描写写进纯台词里，也不要在台词中出现 Emoji 或代码符号。`
+	astrbotRPVoiceAddon = `【发语音附加规则（不改动既有人设与文风）】
+1. 保持你原有的角色设定与文字回复不变，可继续保留 *动作* / （神态） 等旁白描写。
+2. 仅在需要发出语音时，只把角色真正开口说的口语台词送入语音合成，跳过 *动作*、括号旁白、Markdown 与 Emoji。
+3. 单条语音台词尽量控制在 1~3 句自然口语（约 15~120 字），善用逗号与省略号保留真实停顿感。`
 
 	astrbotRPRegex = `(\*[^*]*\*|（[^）]*）|\([^)]*\)|【[^】]*】|\[[^\]]*\]|` + "`[^`]*`" + `)`
 
@@ -612,23 +612,23 @@ func (a *App) guideAstrBot(ctx *ui.Context) {
 			})
 		})
 
-		// Roleplay (RP) calling kit for AstrBot
+		// Roleplay (RP) non-intrusive voice-sending add-on for AstrBot
 		ui.Show(func() bool { return a.botUseCaseIdx.Get() == 1 }, func() {
 			ui.Divider()
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				ui.Text("角色扮演 (RP) 语音调优清单").Style(stH2)
-				ui.Text("推荐参数：私聊 prob=100 · 群聊 prob=35 · cooldown=5s · text_limit=180 · 语速 0.88x（温柔 0.82 / 俏皮 0.95）。").Style(stSmall)
-				a.copyKVRow(ctx, "过滤 *动作* / （旁白）防念出正则（填进 TTS 插件过滤规则）", "AstrBot RP 正则", func() string {
+				ui.Text("角色扮演 (RP) 发语音附加包（不改原有人设）").Style(stH2)
+				ui.Text("无需改动你已有的人设 Prompt，仅在末尾追加以下发语音辅助规则（只朗读口语台词，跳过 *动作*/括号旁白）。推荐触发：私聊 prob=100 · 群聊 prob=35 · cooldown=5s · text_limit=180 · 语速 0.88x（低语 0.82 / 俏皮 0.95）。").Style(stSmall)
+				a.copyKVRow(ctx, "可选：过滤 *动作* / （旁白）防念出正则（填进 TTS 插件过滤规则）", "AstrBot RP 正则", func() string {
 					return astrbotRPRegex
 				}, false)
 				ui.Column().Style(stCodeBox).Children(func() {
-					ui.Text("人设附加提示词（追加到 AstrBot 人格 System Prompt）：").Style(stSmall)
-					ui.Text(astrbotRPPrompt).Style(stSmall)
+					ui.Text("发语音附加规则（无需改动既有人设，仅在 System Prompt 末尾追加）：").Style(stSmall)
+					ui.Text(astrbotRPVoiceAddon).Style(stSmall)
 				})
 				ui.Row().Style(stRowGap).Children(func() {
-					ui.PrimaryButton("复制 RP 人设提示词").OnClick(func() {
-						ctx.WriteClipboard(astrbotRPPrompt)
-						a.notice.Set("已复制 AstrBot 角色扮演语音提示词")
+					ui.PrimaryButton("复制发语音附加规则").OnClick(func() {
+						ctx.WriteClipboard(astrbotRPVoiceAddon)
+						a.notice.Set("已复制 AstrBot 发语音附加规则（直接追加到既有人设末尾即可）")
 					})
 				})
 			})
@@ -643,7 +643,7 @@ func (a *App) buildAgentSkillMarkdown(agentName string, roleplay, masked bool) s
 		tok = a.displayToken(tok)
 	}
 	if roleplay {
-		return fmt.Sprintf("---\nname: siyin-roleplay-voice\ndescription: 角色扮演专用语音技能：使用本地「祀音 (Siyin-Next)」以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。\n---\n\n# 祀音 (Siyin-Next) 角色扮演语音技能（%s）\n\n进行角色扮演对话时，遵守以下语音演出规范：\n\n1. **台词与动作分离**：文字回复中可以保留 `*动作*`、`（神态）` 等氛围描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。\n2. **短句自然聊天**：每次语音台词控制在 15~120 字（1~3 句），用中文逗号、省略号和语气词保留真实呼吸感。\n3. **按情绪微调语速 (`speed`)**：\n   - 低语 / 认真 / 安慰：`0.82`\n   - 日常自然对话（祀默认推荐）：`0.88`\n   - 开心 / 撒娇 / 俏皮：`0.95`\n4. **在终端合成语音并发送**：\n\n```bash\ncurl -sS -X POST \"%s/v1/audio/speech\" \\\n  -H \"Authorization: Bearer %s\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"siyin-v5turbo\",\"voice\":\"si\",\"response_format\":\"mp3\",\"speed\":0.88,\"input\":\"只填角色开口说的话，不要带动作括号\"}' \\\n  -o /tmp/siyin_rp_voice.mp3\n```\n\n5. 若使用 MCP，调用 `tts_speak(text=\"纯口语台词\", format=\"mp3\", speed_factor=0.88, return_audio=true)` 或用返回的 `audio_url` 拉取音频。\n6. 检查音频文件非空后作为语音消息发回聊天，切勿在回复中泄露 API Key。",
+		return fmt.Sprintf("---\nname: siyin-voice-addon\ndescription: 纯发语音附加技能（不改原有人设与剧情）：配合你已有的 RP Prompt / Skill / MCP 使用，仅在需要发语音条时剥离 *动作*/（旁白）、按情绪选语速并以「祀 (si)」音色合成 MP3 发送。\n---\n\n# 祀音 (Siyin-Next) 纯发语音附加技能（%s · RP 共存版）\n\n> **非侵入式外挂**：本技能不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时负责把角色口语台词转成 MP3 发送。\n\n触发发语音条时，仅需遵守以下语音辅助规范：\n\n1. **只朗读口语台词（台词与动作分离）**：保留你原有 RP 输出中的 `*动作*`、`（旁白）` 等描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先跳过星号动作、括号旁白、Markdown 符号与 Emoji。\n2. **短句自然节奏**：单条语音台词控制在 15~120 字（1~3 句），用中文逗号、省略号和语气词保留真实停顿感。\n3. **可选：按情绪微调语速 (`speed`)**：\n   - 低语 / 认真 / 安慰：`0.82`\n   - 日常自然对话（祀默认推荐）：`0.88`\n   - 开心 / 撒娇 / 俏皮：`0.95`\n4. **在终端合成 MP3 语音条并发送**：\n\n```bash\ncurl -sS -X POST \"%s/v1/audio/speech\" \\\n  -H \"Authorization: Bearer %s\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"siyin-v5turbo\",\"voice\":\"si\",\"response_format\":\"mp3\",\"speed\":0.88,\"input\":\"只填角色开口说的话，不要带动作括号\"}' \\\n  -o /tmp/siyin_rp_voice.mp3\n```\n\n5. 若使用 MCP，调用 `tts_speak(text=\"纯口语台词\", format=\"mp3\", speed_factor=0.88, return_audio=true)` 或用返回的 `audio_url` 拉取音频。\n6. 检查音频文件非空后作为语音消息发回聊天，切勿在回复中泄露 API Key。",
 			agentName, base, tok)
 	}
 	return fmt.Sprintf("---\nname: siyin-voice\ndescription: 使用本地「祀音 (Siyin-Next)」GPT-SoVITS v5turbo 引擎以「祀 (si)」音色合成中文/中英混合语音消息。\n---\n\n# 祀音 (Siyin-Next) 语音合成技能（%s）\n\n当用户要求“用祀的声音说”、“发一条语音消息”或朗读回复时，按以下步骤生成音频并作为语音附件发送：\n\n1. 将要朗读的文本精简为自然口语（单次不超过 500 字，去掉 Markdown 符号）。\n2. 在你的电脑/虚拟机终端执行以下命令合成 MP3 语音文件：\n\n```bash\ncurl -sS -X POST \"%s/v1/audio/speech\" \\\n  -H \"Authorization: Bearer %s\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"siyin-v5turbo\",\"voice\":\"si\",\"response_format\":\"mp3\",\"speed\":0.88,\"input\":\"这里填入要合成的中文或中英混合文本\"}' \\\n  -o /tmp/siyin_voice.mp3\n```\n\n3. 检查 `/tmp/siyin_voice.mp3` 文件非空后，直接作为语音消息/音频文件发回聊天。\n4. 若连接失败，先执行 `curl -sS -H \"Authorization: Bearer %s\" \"%s/v1/health\"` 确认本机祀音服务与隧道在线。",
@@ -671,21 +671,21 @@ func (a *App) buildRemoteMCPJSON(masked bool) string {
 func (a *App) buildGrokLocalCPUSkillMarkdown(roleplay bool) string {
 	if roleplay {
 		return `---
-name: siyin-roleplay-voice-cpu
-description: Grok Bot 云电脑本机 CPU 角色扮演语音技能（24/7 免穿透）：直连本机 127.0.0.1:9881 以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。
+name: siyin-voice-addon-cpu
+description: Grok Bot 云电脑本机 CPU 纯发语音附加技能（24/7 免穿透，不改原有人设与剧情）：直连本机 127.0.0.1:9881，仅在需要发语音条时剥离 *动作*/（旁白）并以「祀 (si)」音色合成 MP3 发送。
 ---
 
-# 祀音 (Siyin-Next) 云电脑本机 CPU 角色扮演语音技能（Grok Bot）
+# 祀音 (Siyin-Next) 云电脑本机 CPU 纯发语音附加技能（Grok Bot · RP 共存版）
 
-本技能直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（` + "`http://127.0.0.1:9881`" + `），无需公网隧道或 Tailscale，24/7 常驻不掉线。
+> **非侵入式外挂**：本技能不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时负责把角色口语台词转成 MP3 发送；直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（` + "`http://127.0.0.1:9881`" + `），无需公网隧道或 Tailscale，24/7 常驻不掉线。
 
-1. **台词与动作分离**：文字回复中可保留 ` + "`*动作*`" + `、` + "`（神态）`" + ` 等描写，但传给 TTS 的 ` + "`input`" + ` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。
-2. **短句适配 CPU 推理速度**：CPU 模式下 5 秒语音约需 15~40 秒，单次语音台词建议控制在 15~80 字（1~2 句），并务必带上 ` + "`--max-time 180`" + ` 防止超时。
-3. **按情绪微调语速 (` + "`speed`" + `)**：
+1. **只朗读口语台词（台词与动作分离）**：保留你原有 RP 输出中的 ` + "`*动作*`" + `、` + "`（旁白）`" + ` 等描写，但传给 TTS 的 ` + "`input`" + ` **只能包含角色真正说出口的台词**，务必先跳过星号动作、括号旁白、Markdown 符号与 Emoji。
+2. **短句适配 CPU 推理速度**：CPU 模式下 5 秒语音约需 15~40 秒，单条语音台词建议控制在 15~80 字（1~2 句），并务必带上 ` + "`--max-time 180`" + ` 防止超时。
+3. **可选：按情绪微调语速 (` + "`speed`" + `)**：
    - 低语 / 认真 / 安慰：` + "`0.82`" + `
    - 日常自然对话（祀默认推荐）：` + "`0.88`" + `
    - 开心 / 撒娇 / 俏皮：` + "`0.95`" + `
-4. **在云电脑本机终端合成语音并发送**：
+4. **在云电脑本机终端合成 MP3 语音条并发送**：
 
 ` + "```bash" + `
 TOKEN="${SIYIN_API_KEY:-${SIYIN_TOKEN:-$(cat "$HOME/.local/share/siyin-next/.bot_token" 2>/dev/null || echo '<填入云电脑启动时打印的Token>')}}"
@@ -749,7 +749,7 @@ func (a *App) guideGrokBot(ctx *ui.Context) {
 
 				ui.Text(func() string {
 					if a.botUseCaseIdx.Get() == 1 {
-						return "2. 新建 Private Skill 粘贴下方「云电脑本机 CPU 角色扮演 SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180 与情绪语速表）："
+						return "2. 新建 Private Skill 粘贴下方「纯发语音附加 SKILL.md（RP 共存版）」：不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时生效（直连 127.0.0.1:9881，已配 --max-time 180 与可选情绪语速）："
 					}
 					return "2. 在 Grok Bot 新建 Private Skill 粘贴下方「云电脑本机 CPU SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180）："
 				}).Style(stMuted)
@@ -786,7 +786,7 @@ func (a *App) guideGrokBot(ctx *ui.Context) {
 				ui.Text("1. 在 Grok Bot「Settings → Computer → Tailscale」连入你的个人 Tailscale（或左侧填公网 HTTPS 隧道），直连本机 GPU 享受 <1 秒极速合成。").Style(stMuted)
 				ui.Text(func() string {
 					if a.botUseCaseIdx.Get() == 1 {
-						return "2. 新建 Private Skill 粘贴下方「角色扮演专用 SKILL.md」（已内置动作剥离与情绪语速表）："
+						return "2. 新建 Private Skill 粘贴下方「纯发语音附加 SKILL.md（RP 共存版）」：不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时把口语台词转成 MP3 发送："
 					}
 					return "2. 在 Grok Bot 新建 Private Skill（或直接发给 Bot 让它保存为技能）："
 				}).Style(stMuted)
@@ -820,7 +820,12 @@ func (a *App) guideGrokBot(ctx *ui.Context) {
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 2 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
-				ui.Text("在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 `tts_speak` 可传 `format: \"mp3\"` 与 `return_audio: true` 直接拿标准音频块（RP 时先剔除 `*动作*` 再按情绪设 `speed_factor` 0.82~0.95）：").Style(stMuted)
+				ui.Text(func() string {
+					if a.botUseCaseIdx.Get() == 1 {
+						return "在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。不改动你已有的人设 Prompt / Skill，仅在需要发语音条时把剥离 `*动作*`/`（旁白）` 后的纯口语台词传给 `tts_speak(format=\"mp3\", speed_factor=0.88, return_audio=true)`（可选语速：低语 0.82 / 日常 0.88 / 俏皮 0.95）："
+					}
+					return "在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 `tts_speak` 可传 `format: \"mp3\"` 与 `return_audio: true` 直接拿标准音频块："
+				}).Style(stMuted)
 				a.copyKVRow(ctx, "MCP Endpoint URL", "Grok MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)
 				a.copyKVRow(ctx, "Authorization Header", "Grok MCP Auth", func() string { return "Bearer " + a.effectiveBotToken() }, true)
 				ui.Column().Style(stCodeBox).Children(func() {
@@ -846,7 +851,7 @@ func (a *App) guideMuse(ctx *ui.Context) {
 				ui.Text("1. Meta Muse 运行在云端 Secure VM，请先在左侧「远程隧道」填入公网 HTTPS 隧道地址（推荐 cloudflared）。").Style(stMuted)
 				ui.Text(func() string {
 					if a.botUseCaseIdx.Get() == 1 {
-						return "2. 将下方「角色扮演专用 SKILL.md」导入 Muse Skills（已含动作剥离与情绪语速映射）："
+						return "2. 将下方「纯发语音附加 SKILL.md（RP 共存版）」导入 Muse Skills：不改动你已有的人设 Prompt、剧情或已有 Skill，仅在需要发语音条时把口语台词转成 MP3 发送："
 					}
 					return "2. 将下方标准 Agent Skill（SKILL.md）导入 Muse Skills 或 Muse Code："
 				}).Style(stMuted)
@@ -880,7 +885,12 @@ func (a *App) guideMuse(ctx *ui.Context) {
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
-				ui.Text("在 Meta Muse / Muse Code 中配置远端 Streamable HTTP MCP。调用 `tts_speak` 支持 `return_audio: true` 与鉴权 `audio_url` 下载：").Style(stMuted)
+				ui.Text(func() string {
+					if a.botUseCaseIdx.Get() == 1 {
+						return "在 Meta Muse / Muse Code 中配置远端 Streamable HTTP MCP。不改动你已有的人设 Prompt / Skill，仅在需要发语音条时把剥离 `*动作*`/`（旁白）` 后的纯口语台词传给 `tts_speak(format=\"mp3\", speed_factor=0.88, return_audio=true)`（可选语速：0.82 / 0.88 / 0.95）："
+					}
+					return "在 Meta Muse / Muse Code 中配置远端 Streamable HTTP MCP。调用 `tts_speak` 支持 `return_audio: true` 与鉴权 `audio_url` 下载："
+				}).Style(stMuted)
 				a.copyKVRow(ctx, "MCP Endpoint URL", "Muse MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)
 				a.copyKVRow(ctx, "Authorization Header", "Muse MCP Auth", func() string { return "Bearer " + a.effectiveBotToken() }, true)
 				ui.Column().Style(stCodeBox).Children(func() {
@@ -904,7 +914,7 @@ func (a *App) guideMCP(ctx *ui.Context) {
 			ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
 		})
 		ui.Show(func() bool { return a.botUseCaseIdx.Get() == 1 }, func() {
-			ui.Text("RP 提示：要求模型仅把纯口语台词传入 `tts_speak(text=..., format=\"mp3\", speed_factor=0.88)`，先剔除 `*动作*` 与 `（旁白）`。").Style(stSmall)
+			ui.Text("RP 发语音附加提示：无需改动你已有的人设 Prompt / Skill，仅在需要发语音条时把剥离 `*动作*` 与 `（旁白）` 后的纯口语台词传入 `tts_speak(text=..., format=\"mp3\", speed_factor=0.88)`（可选语速：0.82 / 0.88 / 0.95）。").Style(stSmall)
 		})
 		ui.Row().Style(stRowGap).Children(func() {
 			ui.PrimaryButton("复制 Streamable HTTP MCP 配置").OnClick(func() {

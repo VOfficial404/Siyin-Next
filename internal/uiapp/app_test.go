@@ -133,14 +133,14 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	if err := tt.Click("角色扮演 (RP)"); err != nil {
 		t.Fatalf("click RP scenario toggle failed: %v", err)
 	}
-	if !tt.HasText("复制本机 CPU RP SKILL.md") || !tt.HasText("siyin-roleplay-voice-cpu") {
-		t.Fatalf("expected RP local CPU SKILL.md in RP mode, got: %v", tt.Texts())
+	if !tt.HasText("复制本机 CPU RP SKILL.md") || !tt.HasText("siyin-voice-addon-cpu") {
+		t.Fatalf("expected non-intrusive RP local CPU voice-addon SKILL.md in RP mode, got: %v", tt.Texts())
 	}
 	if err := tt.Click("远端 SKILL.md"); err != nil {
 		t.Fatalf("click Grok Bot remote SKILL.md mode failed: %v", err)
 	}
-	if !tt.HasText("复制 RP SKILL.md") {
-		t.Fatalf("expected remote RP SKILL.md button in RP mode, got: %v", tt.Texts())
+	if !tt.HasText("复制 RP SKILL.md") || !tt.HasText("siyin-voice-addon") {
+		t.Fatalf("expected non-intrusive remote RP voice-addon SKILL.md in RP mode, got: %v", tt.Texts())
 	}
 	if snapDir != "" {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-grok-rp-dark.png"))
@@ -150,8 +150,16 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	if err := tt.Click("Meta Muse"); err != nil {
 		t.Fatalf("click Meta Muse tab failed: %v", err)
 	}
-	if !tt.HasText("Meta Muse · 角色扮演 (RP) 语音配置") || !tt.HasText("复制 RP SKILL.md") {
-		t.Fatalf("expected Meta Muse RP SKILL.md guide, got: %v", tt.Texts())
+	if !tt.HasText("Meta Muse · 角色扮演 (RP) 语音配置") || !tt.HasText("复制 RP SKILL.md") || !tt.HasText("siyin-voice-addon") {
+		t.Fatalf("expected Meta Muse non-intrusive RP voice-addon SKILL.md guide, got: %v", tt.Texts())
+	}
+
+	// Switch back to AstrBot while still in RP mode to verify appendable voice-addon rule
+	if err := tt.Click("AstrBot"); err != nil {
+		t.Fatalf("click AstrBot tab in RP mode failed: %v", err)
+	}
+	if !tt.HasText("复制发语音附加规则") || !tt.HasText("角色扮演 (RP) 发语音附加包（不改原有人设）") {
+		t.Fatalf("expected AstrBot non-intrusive RP voice-addon rule button, got: %v", tt.Texts())
 	}
 
 	// Monitor page (3 stat tiles + chart)

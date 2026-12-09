@@ -1,6 +1,8 @@
 # Linux 服务器与 Docker 部署指南
 
-本文面向无桌面环境的 Linux 服务器、家用 NAS、GPU 宿主机与云主机，提供 **裸机单文件 CLI** 与 **Docker Compose（含 NVIDIA GPU 叠加层）** 两种部署方式。部署完成后可通过内置的 **Web 控制台（`/web/`）** 在任意浏览器完成合成试听、作品库管理、Token 签发与版本更新检查。
+> **非官方二改与部署责任提示**：Siyin-Next 是基于 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)（MIT）的非官方社区二改项目，本指南仅涵盖二改版 Go 控制面、内嵌 Web 控制台与 Docker/Linux 部署脚本；上游模型权重与 `gsv.cpp` 引擎版权归原作者所有。开启 `--allow-remote-admin`、公网反代或托管 API Token 的安全与费用风险由部署者自行承担，详见 [README.md 免责声明](../README.md#disclaimer)。
+
+本文面向无桌面环境的 Linux 服务器、家用 NAS、GPU 宿主机与云主机，提供 **裸机单文件 CLI** 与 **Docker Compose（含 NVIDIA GPU 叠加层）** 两种部署方式。部署完成后可通过内置的 **Web 控制台（`/web/`）** 在任意浏览器完成合成试听、作品库管理、Token 签发与版本更新检查；如需为已有角色扮演（RP）Bot 挂载零侵入发语音能力，部署完成后可继续参阅 [角色扮演零侵入发语音辅助指南](roleplay-guide.md)。
 
 ---
 

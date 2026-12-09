@@ -202,6 +202,9 @@ func TestOfflineZeroCDNAndUIAnchors(t *testing.T) {
 		"--max-time 180",
 		"SKILL-local-cpu.md",
 		"SKILL-roleplay.md",
+		"复制发语音附加规则",
+		"siyin-voice-addon",
+		"siyin-voice-addon-cpu",
 	}
 	for _, anchor := range jsAnchors {
 		if !strings.Contains(js, anchor) {

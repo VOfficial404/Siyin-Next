@@ -1,6 +1,8 @@
 # 云端部署、CPU 模式与按需 GPU 指南
 
-祀音 **Siyin-Next** 支持从本地消费级显卡、无显卡纯 CPU 云电脑/VPS，到按需云端 GPU Notebook 的完整部署形态。本文帮助你根据**实时性要求、24/7 常驻需求与硬件预算**选择最合适的方案，并给出可直接执行的部署命令。
+> **非官方二改与使用提示**：**Siyin-Next** 仅为基于 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)（MIT）的非官方社区二改项目，专注跨平台客户端、Web 控制台、CLI、Bot/MCP 网关与云端部署脚本（不包含、不修改上游音色权重与 `gsv.cpp` 引擎）。在云电脑、VPS 或 Google Colab 运行产生的算力费用、公网隧道安全与账号合规风险由部署者自行承担，详见 [README.md 免责声明](../README.md#disclaimer)。
+
+**Siyin-Next** 支持从本地消费级显卡、无显卡纯 CPU 云电脑/VPS，到按需云端 GPU Notebook 的完整部署形态。本文帮助你根据**实时性要求、24/7 常驻需求与硬件预算**选择最合适的方案，并给出可直接执行的部署命令；如果你已有现成的角色扮演（RP）Prompt / Skill / MCP，部署好服务后可直接按 [角色扮演零侵入发语音辅助指南](roleplay-guide.md) 附加发语音能力。
 
 ---
 
@@ -139,8 +141,9 @@ bash scripts/deploy-colab-gpu.sh --stop
 
 ---
 
-## 五、安全与密钥管理建议
+## 五、安全、合规与密钥管理建议
 
 1. **权限分层**：始终区分 **`admin` Token**（仅用于登录 `/web/` 控制台与管理引擎/密钥）和 **`client` Token**（只读合成权限，分发给 AstrBot / Grok Bot / Meta Muse / 手机端）。
 2. **远程管理保护**：只有在受信任的 HTTPS 反代、Cloudflare Tunnel 或私密内网环境下才开启 `--allow-remote-admin`，不要把裸 HTTP + 弱密钥暴露在公网。
 3. **本机云电脑零暴露**：在 Grok Bot 云电脑上运行 CPU 模式时，保持 `--host 127.0.0.1` 默认绑定即可，外部网络无法触达你的语音服务。
+4. **公网与算力费用自担**：自建公网隧道、托管 Token 与云端 GPU/VPS 算力费用及合规使用责任均由部署者自行承担（参见 [README.md 免责声明](../README.md#disclaimer)）。
