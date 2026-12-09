@@ -43,7 +43,7 @@
   ].join('\n');
 
   const ASTRBOT_RP_REGEX = '(\\*[^*]*\\*|（[^）]*）|\\([^)]*\\)|【[^】]*】|\\[[^\\]]*\\]|`[^`]*`)';
-  const CLOUD_CPU_INSTALL_CMD = 'curl -fsSL https://raw.githubusercontent.com/Arutoria2024/Siyin-Next/main/scripts/setup-cloud-cpu.sh -o /tmp/setup-cloud-cpu.sh && bash /tmp/setup-cloud-cpu.sh --all';
+  const CLOUD_CPU_INSTALL_CMD = 'curl -fsSL https://raw.githubusercontent.com/VOfficial404/Siyin-Next/main/scripts/setup-cloud-cpu.sh -o /tmp/setup-cloud-cpu.sh && bash /tmp/setup-cloud-cpu.sh --all';
 
   const THEME_ICONS = {
     auto: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M8 2a6 6 0 0 1 0 12V2Z" fill="currentColor"/></svg>',
@@ -1316,7 +1316,7 @@
     if (!st) return;
     const upd = st.app_update || {};
     const curVer = st.app_version || upd.current_version || 'v0.1.0';
-    const lockedRepo = (upd.repo && upd.repo.trim()) ? upd.repo.trim() : 'Arutoria2024/Siyin-Next';
+    const lockedRepo = (upd.repo && upd.repo.trim()) ? upd.repo.trim() : 'VOfficial404/Siyin-Next';
     $('upd-repo-readonly').textContent = `更新源：${lockedRepo}（固定官方源）`;
 
     const summary = $('upd-summary');

@@ -13,7 +13,7 @@ var (
 )
 
 // Repo is the single compile-time update repository; intentionally locked against runtime edits.
-var Repo = "Arutoria2024/Siyin-Next"
+var Repo = "VOfficial404/Siyin-Next"
 
 // DefaultRepo is a compatibility alias reflecting Repo at startup.
 var DefaultRepo = Repo

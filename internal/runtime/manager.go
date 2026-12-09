@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 // GPUInfo is an alias to the shared zero-dependency DTO.

@@ -3,8 +3,8 @@
 package main
 
 import (
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/uiapp"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/uiapp"
 	"github.com/egoist/mygo"
 )
 

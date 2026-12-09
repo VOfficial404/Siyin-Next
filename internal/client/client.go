@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 // Client is a strongly-typed HTTP + streaming client shared by the CLI (`cmd/siyin`)

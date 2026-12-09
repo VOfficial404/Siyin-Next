@@ -53,7 +53,7 @@
    - 内嵌 Web 控制台（`/web/`）仅下发静态前端资源不设 HTTP 鉴权，所有控制与数据 API 调用必须携带 Bearer Token；浏览器 `GET /`（`Accept: text/html`）重定向至 `/web/`，默认/JSON 客户端保持 JSON 服务发现不变。
    - `X-Forwarded-For` **仅**在直连对端命中 `network.trusted_proxies` 时采信，防止伪造 IP 绕过限流。
    - 停止本地进程时只终止由本实例托管的进程，**禁止**按 `python.exe` / `gsv_server.exe` 进程名全局查杀。
-   - 更新检查源在编译期锁定为官方仓库 `version.Repo`（`Arutoria2024/Siyin-Next`），`POST /api/v1/admin/update/config` 与 UI/CLI 禁止改写更新仓库（仅允许配置 `ignored_version` / `enabled`）。
+   - 更新检查源在编译期锁定为官方仓库 `version.Repo`（`VOfficial404/Siyin-Next`），`POST /api/v1/admin/update/config` 与 UI/CLI 禁止改写更新仓库（仅允许配置 `ignored_version` / `enabled`）。
    - 严禁在日志、提交记录、测试快照或 PR 正文中输出真实 API Token。
 3. **音频与推理稳定性**：
    - 保留默认音色 `si` 的核心调优值：`speed_factor=0.88`、`sample_steps=4`（强制钳位 `>=1`，防止 DiT 0 步返回 HTTP 200 空体）、`text_split_method="cut0"`。

@@ -100,7 +100,7 @@ Siyin-Next 采用清晰的**客户端 / 控制面 / 推理面三层解耦**设�
 
 `internal/version` + `internal/update` 提供非侵入式版本更新提醒：
 
-- **仓库源不可篡改**：更新源在编译期锁定为 `version.Repo`（`Arutoria2024/Siyin-Next`）；`POST /api/v1/admin/update/config`、UI 与 CLI 仅允许修改 `enabled` 与 `ignored_version`，无法在运行时重定向至第三方仓库。
+- **仓库源不可篡改**：更新源在编译期锁定为 `version.Repo`（`VOfficial404/Siyin-Next`）；`POST /api/v1/admin/update/config`、UI 与 CLI 仅允许修改 `enabled` 与 `ignored_version`，无法在运行时重定向至第三方仓库。
 - **非阻塞与离线降级**：12 小时缓存 TTL、兼容 HTTP 代理、离线或 404 时静默降级，绝不阻断服务或桌面端启动。
 
 ---

@@ -11,7 +11,7 @@ import (
 	goruntime "runtime"
 	"strings"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
 )
 
 // FirewallRuleName computes a deterministic rule identifier for the given binary path.

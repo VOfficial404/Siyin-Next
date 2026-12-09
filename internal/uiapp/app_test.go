@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/client"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/client"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,8 +54,8 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 			CurrentVersion: "v0.2.0",
 			LatestVersion:  "v0.3.0",
 			HasUpdate:      true,
-			Repo:           "Arutoria2024/Siyin-Next",
-			ReleaseURL:     "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0",
+			Repo:           "VOfficial404/Siyin-Next",
+			ReleaseURL:     "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.3.0",
 			ReleaseNotes:   "- 全新多尺寸高清「祀」任务栏图标\n- 内置服务端 Web 控制面板 (/web/)\n- 支持 Docker / NVIDIA GPU 一键部署",
 		},
 		GPU:          &api.GPUInfo{Name: "NVIDIA GeForce RTX 4070", UtilPct: 45, VRAMUsedMB: 2850, VRAMTotalMB: 12282, TempC: 54},
@@ -186,7 +186,7 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	if tt.HasText("保存仓库") {
 		t.Fatalf("expected GitHub update repo to be locked (no '保存仓库' button), got: %v", tt.Texts())
 	}
-	if !tt.HasText("更新源：Arutoria2024/Siyin-Next（固定官方源）") {
+	if !tt.HasText("更新源：VOfficial404/Siyin-Next（固定官方源）") {
 		t.Fatalf("expected locked read-only update repo text, got: %v", tt.Texts())
 	}
 	if tt.HasText("siyin_adm_demo1234567890") {
@@ -489,8 +489,8 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 				CurrentVersion: "v0.2.0",
 				LatestVersion:  "v0.3.1",
 				HasUpdate:      true,
-				Repo:           "Arutoria2024/Siyin-Next",
-				ReleaseURL:     "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.1",
+				Repo:           "VOfficial404/Siyin-Next",
+				ReleaseURL:     "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.3.1",
 				ReleaseNotes:   "Bug fixes and polish",
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/config":
@@ -498,7 +498,7 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			cfgCh <- req
 			ignored := req.IgnoredVersion != nil && *req.IgnoredVersion == "v0.3.1"
-			const repo = "Arutoria2024/Siyin-Next"
+			const repo = "VOfficial404/Siyin-Next"
 			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
 				CurrentVersion: "v0.2.0",
 				LatestVersion:  "v0.3.1",
@@ -535,8 +535,8 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 			LatestVersion:  "v0.3.0",
 			HasUpdate:      true,
 			Ignored:        false,
-			Repo:           "Arutoria2024/Siyin-Next",
-			ReleaseURL:     "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0",
+			Repo:           "VOfficial404/Siyin-Next",
+			ReleaseURL:     "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.3.0",
 			ReleaseNotes:   "Highlight note",
 		},
 	})
@@ -560,7 +560,7 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 	if tt.HasText("保存仓库") {
 		t.Fatalf("expected no '保存仓库' button on Settings page (update repo must be locked)")
 	}
-	if !tt.HasText("更新源：Arutoria2024/Siyin-Next（固定官方源）") {
+	if !tt.HasText("更新源：VOfficial404/Siyin-Next（固定官方源）") {
 		t.Fatalf("expected locked read-only update repo text on Settings page, got: %v", tt.Texts())
 	}
 	if tt.HasText("siyin_adm_demo1234567890") {
@@ -591,7 +591,7 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 		t.Fatalf("click open GitHub release button: %v", err)
 	}
 	urls = tt.OpenedURLs()
-	if len(urls) == 0 || urls[len(urls)-1] != "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0" {
+	if len(urls) == 0 || urls[len(urls)-1] != "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.3.0" {
 		t.Fatalf("unexpected opened release URLs: %v", urls)
 	}
 

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
 )
 
 func TestConnectCodeRoundTripAndInvalidInputs(t *testing.T) {
@@ -275,14 +275,14 @@ func TestClientUpdateMethods(t *testing.T) {
 				CurrentVersion: "v0.1.0",
 				LatestVersion:  "v0.2.0",
 				HasUpdate:      true,
-				Repo:           "Arutoria2024/Siyin-Next",
+				Repo:           "VOfficial404/Siyin-Next",
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/check":
 			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
 				CurrentVersion: "v0.1.0",
 				LatestVersion:  "v0.3.0",
 				HasUpdate:      true,
-				Repo:           "Arutoria2024/Siyin-Next",
+				Repo:           "VOfficial404/Siyin-Next",
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/config":
 			var req api.UpdateConfigRequest
@@ -297,7 +297,7 @@ func TestClientUpdateMethods(t *testing.T) {
 				HasUpdate:      true,
 				Ignored:        ign == "v0.3.0",
 				IgnoredVersion: ign,
-				Repo:           "Arutoria2024/Siyin-Next",
+				Repo:           "VOfficial404/Siyin-Next",
 			})
 		default:
 			w.WriteHeader(http.StatusNotFound)

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/version"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/version"
 )
 
 func isValidWAV(b []byte) bool {

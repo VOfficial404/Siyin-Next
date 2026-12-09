@@ -16,12 +16,12 @@ import (
 	goruntime "runtime"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/gateway"
-	"github.com/Arutoria2024/Siyin-Next/internal/runtime"
-	"github.com/Arutoria2024/Siyin-Next/internal/tts"
-	"github.com/Arutoria2024/Siyin-Next/internal/uiapp"
-	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/gateway"
+	"github.com/VOfficial404/Siyin-Next/internal/runtime"
+	"github.com/VOfficial404/Siyin-Next/internal/tts"
+	"github.com/VOfficial404/Siyin-Next/internal/uiapp"
+	"github.com/VOfficial404/Siyin-Next/internal/workbench"
 	"github.com/egoist/mygo"
 )
 

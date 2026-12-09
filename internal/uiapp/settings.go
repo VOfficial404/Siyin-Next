@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/client"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/version"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/client"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/version"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 // RecentStat captures metrics for one synthesis call.

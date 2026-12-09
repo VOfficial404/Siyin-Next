@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 func TestSegmenterMixedLanguagePreservesEnglishWords(t *testing.T) {

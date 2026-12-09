@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 // Principal describes the authenticated caller of an HTTP request.

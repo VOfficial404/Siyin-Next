@@ -18,11 +18,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/runtime"
-	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/runtime"
+	"github.com/VOfficial404/Siyin-Next/internal/tts"
 	_ "modernc.org/sqlite"
 )
 

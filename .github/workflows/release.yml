@@ -44,7 +44,7 @@ jobs:
           fi
           COMMIT="${GITHUB_SHA::7}"
           BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          LDFLAGS="-s -w -X github.com/Arutoria2024/Siyin-Next/internal/version.Version=${VERSION} -X github.com/Arutoria2024/Siyin-Next/internal/version.Commit=${COMMIT} -X github.com/Arutoria2024/Siyin-Next/internal/version.BuildTime=${BUILD_TIME}"
+          LDFLAGS="-s -w -X github.com/VOfficial404/Siyin-Next/internal/version.Version=${VERSION} -X github.com/VOfficial404/Siyin-Next/internal/version.Commit=${COMMIT} -X github.com/VOfficial404/Siyin-Next/internal/version.BuildTime=${BUILD_TIME}"
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/siyin-windows-amd64.exe ./cmd/siyin
           GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/siyin-darwin-arm64      ./cmd/siyin
           GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS}" -o dist/siyin-darwin-amd64      ./cmd/siyin
@@ -61,7 +61,7 @@ jobs:
           fi
           COMMIT="${GITHUB_SHA::7}"
           BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          LDFLAGS="-s -w -X github.com/Arutoria2024/Siyin-Next/internal/version.Version=${VERSION} -X github.com/Arutoria2024/Siyin-Next/internal/version.Commit=${COMMIT} -X github.com/Arutoria2024/Siyin-Next/internal/version.BuildTime=${BUILD_TIME}"
+          LDFLAGS="-s -w -X github.com/VOfficial404/Siyin-Next/internal/version.Version=${VERSION} -X github.com/VOfficial404/Siyin-Next/internal/version.Commit=${COMMIT} -X github.com/VOfficial404/Siyin-Next/internal/version.BuildTime=${BUILD_TIME}"
           go run ./scripts/gen_winres.go -ico assets/icons/si-voice.ico -out cmd/siyin-app/rsrc_windows_amd64.syso -arch amd64
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="${LDFLAGS} -H=windowsgui" -o dist/siyin-app-windows-amd64.exe ./cmd/siyin-app
           rm -f cmd/siyin-app/rsrc_windows_amd64.syso

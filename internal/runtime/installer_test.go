@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 func buildMockPortableZip(t *testing.T) []byte {

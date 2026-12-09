@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 func TestResolveDeviceExplicitAndAutoFallback(t *testing.T) {

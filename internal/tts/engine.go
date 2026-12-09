@@ -12,8 +12,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 // EngineHealth models the upstream gsv.cpp /health response.

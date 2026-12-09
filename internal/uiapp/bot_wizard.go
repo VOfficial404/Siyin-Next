@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/client"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/client"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -47,7 +47,7 @@ const (
 
 	astrbotRPRegex = `(\*[^*]*\*|（[^）]*）|\([^)]*\)|【[^】]*】|\[[^\]]*\]|` + "`[^`]*`" + `)`
 
-	cloudCPUInstallCmd = `curl -fsSL https://raw.githubusercontent.com/Arutoria2024/Siyin-Next/main/scripts/setup-cloud-cpu.sh -o /tmp/setup-cloud-cpu.sh && bash /tmp/setup-cloud-cpu.sh --all`
+	cloudCPUInstallCmd = `curl -fsSL https://raw.githubusercontent.com/VOfficial404/Siyin-Next/main/scripts/setup-cloud-cpu.sh -o /tmp/setup-cloud-cpu.sh && bash /tmp/setup-cloud-cpu.sh --all`
 )
 
 // buildBotWizard renders a clean top-switcher + 2-column desktop layout (stacking on mobile)

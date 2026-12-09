@@ -3,13 +3,14 @@ package main
 import (
 	"log"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/uiapp"
+	"github.com/VOfficial404/Siyin-Next/internal/uiapp"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 func main() {
 	mygo.App.SetName("Siyin-Next")
+	go uiapp.PreloadAssets()
 	host, opts := initHost()
 	opts.SetThemeSource = mygo.Theme.SetSource
 	app := uiapp.New(opts)

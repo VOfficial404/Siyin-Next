@@ -73,7 +73,7 @@
 无需 `sudo`，全部安装在用户目录（默认 `~/.local/share/siyin-next`）：
 
 ```bash
-git clone --depth 1 https://github.com/Arutoria2024/Siyin-Next.git ~/Siyin-Next
+git clone --depth 1 https://github.com/VOfficial404/Siyin-Next.git ~/Siyin-Next
 cd ~/Siyin-Next
 
 # 一键编译 CPU gsv_server + 下载校验 Arutoria2024/Siyin v1.1.0 模型 + 创建 Python venv + 启动后台守护进程
@@ -115,7 +115,7 @@ bash scripts/setup-cloud-cpu.sh --build-gsv --download-models
 在任意支持 CUDA 的云 GPU 终端执行一条命令即可自动识别平台持久化目录（如 AutoDL `/root/autodl-tmp/siyin-next`、RunPod/Vast.ai `/workspace/siyin-next`）并完成编译、模型下载与启动：
 
 ```bash
-git clone --depth 1 https://github.com/Arutoria2024/Siyin-Next.git /tmp/Siyin-Next
+git clone --depth 1 https://github.com/VOfficial404/Siyin-Next.git /tmp/Siyin-Next
 cd /tmp/Siyin-Next
 
 # Colab / Kaggle / 默认开启 Cloudflare HTTPS 隧道：

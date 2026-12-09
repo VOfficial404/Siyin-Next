@@ -101,7 +101,7 @@ func TestUpdateConfigDefaultsAndNormalization(t *testing.T) {
 	if cfg.Network.AllowRemoteAdmin {
 		t.Fatal("expected AllowRemoteAdmin default false")
 	}
-	if !cfg.Update.Enabled || cfg.Update.Repo != "Arutoria2024/Siyin-Next" || cfg.Update.CheckIntervalHours != 12 {
+	if !cfg.Update.Enabled || cfg.Update.Repo != "VOfficial404/Siyin-Next" || cfg.Update.CheckIntervalHours != 12 {
 		t.Fatalf("unexpected default UpdateConfig: %+v", cfg.Update)
 	}
 
@@ -116,7 +116,7 @@ func TestUpdateConfigDefaultsAndNormalization(t *testing.T) {
 	if cfg2.Update.Enabled {
 		t.Fatal("expected explicit update.enabled=false to be preserved")
 	}
-	if cfg2.Update.Repo != "Arutoria2024/Siyin-Next" || cfg2.Update.CheckIntervalHours != 12 {
+	if cfg2.Update.Repo != "VOfficial404/Siyin-Next" || cfg2.Update.CheckIntervalHours != 12 {
 		t.Fatalf("expected Normalize to lock repo and fill interval: %+v", cfg2.Update)
 	}
 	// Saving must not persist a mutable "repo" field.

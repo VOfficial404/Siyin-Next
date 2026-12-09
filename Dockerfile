@@ -28,7 +28,7 @@ COPY internal/ ./internal/
 
 RUN BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)" && \
     go build -trimpath \
-      -ldflags="-s -w -X github.com/Arutoria2024/Siyin-Next/internal/version.Version=${SIYIN_VERSION} -X github.com/Arutoria2024/Siyin-Next/internal/version.Commit=${SIYIN_COMMIT} -X github.com/Arutoria2024/Siyin-Next/internal/version.BuildTime=${BUILD_TIME}" \
+      -ldflags="-s -w -X github.com/VOfficial404/Siyin-Next/internal/version.Version=${SIYIN_VERSION} -X github.com/VOfficial404/Siyin-Next/internal/version.Commit=${SIYIN_COMMIT} -X github.com/VOfficial404/Siyin-Next/internal/version.BuildTime=${BUILD_TIME}" \
       -o /out/siyin ./cmd/siyin
 
 # ---------------------------------------------------------------------------

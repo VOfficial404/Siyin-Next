@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
 )
 
 func TestResamplerAntiAliasing48kTo24k(t *testing.T) {

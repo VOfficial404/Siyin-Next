@@ -1,4 +1,4 @@
-module github.com/Arutoria2024/Siyin-Next
+module github.com/VOfficial404/Siyin-Next
 
 go 1.27.3
 

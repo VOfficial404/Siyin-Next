@@ -30,14 +30,20 @@ jobs:
         with:
           go-version: "1.27.3"
       - name: Build CLI (Win / macOS / Linux)
+        env:
+          CGO_ENABLED: "0"
         run: |
           mkdir -p dist
           GOOS=windows GOARCH=amd64 go build -o dist/siyin-windows-amd64.exe ./cmd/siyin
           GOOS=darwin  GOARCH=arm64 go build -o dist/siyin-darwin-arm64      ./cmd/siyin
           GOOS=linux   GOARCH=amd64 go build -o dist/siyin-linux-amd64       ./cmd/siyin
-      - name: Build MyGo Native UI (Win / macOS / Linux / WASM)
+      - name: Build MyGo Native UI (Win GUI + Icon / macOS / Linux / WASM)
+        env:
+          CGO_ENABLED: "0"
         run: |
-          GOOS=windows GOARCH=amd64 go build -o dist/siyin-app-windows-amd64.exe ./cmd/siyin-app
+          go run ./scripts/gen_winres.go -ico assets/icons/si-voice.ico -out cmd/siyin-app/rsrc_windows_amd64.syso -arch amd64
+          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o dist/siyin-app-windows-amd64.exe ./cmd/siyin-app
+          rm -f cmd/siyin-app/rsrc_windows_amd64.syso
           GOOS=darwin  GOARCH=arm64 go build -o dist/siyin-app-darwin-arm64      ./cmd/siyin-app
           GOOS=linux   GOARCH=amd64 go build -o dist/siyin-app-linux-amd64       ./cmd/siyin-app
           GOOS=js      GOARCH=wasm  go build -o dist/siyin-app.wasm              ./cmd/siyin-app

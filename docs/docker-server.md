@@ -12,7 +12,7 @@
 
 ### 1. 获取 `siyin` 二进制
 
-- 从 [GitHub Releases](https://github.com/Arutoria2024/Siyin-Next/releases) 下载 `siyin-linux-amd64`，赋予执行权限：
+- 从 [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) 下载 `siyin-linux-amd64`，赋予执行权限：
   ```bash
   chmod +x siyin-linux-amd64
   sudo mv siyin-linux-amd64 /usr/local/bin/siyin

@@ -10,7 +10,7 @@ Windows · macOS · Linux · Android · iOS · Web — Go 1.27 + MyGo 纯 Go 原
 
 简体中文 · [English](README.en.md)
 
-[![CI](https://github.com/Arutoria2024/Siyin-Next/actions/workflows/ci.yml/badge.svg)](https://github.com/Arutoria2024/Siyin-Next/actions/workflows/ci.yml)
+[![CI](https://github.com/VOfficial404/Siyin-Next/actions/workflows/ci.yml/badge.svg)](https://github.com/VOfficial404/Siyin-Next/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-46786B.svg)](LICENSE)
 
 <br>
@@ -43,7 +43,7 @@ Windows · macOS · Linux · Android · iOS · Web — Go 1.27 + MyGo 纯 Go 原
 
 | 平台 / 场景 | 获取与部署方式 | 说明 |
 |---|---|---|
-| **Windows / macOS / Linux 桌面端** | [GitHub Releases](https://github.com/Arutoria2024/Siyin-Next/releases) 下载 `siyin-app-*` 与 `siyin-*` | 单文件无 CGO；桌面端内嵌本地服务与运行时拉取向导 |
+| **Windows / macOS / Linux 桌面端** | [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) 下载 `siyin-app-*` 与 `siyin-*` | 单文件无 CGO；桌面端内嵌本地服务与运行时拉取向导 |
 | **Linux 服务器 / Docker（含 CUDA）** | `docker compose up -d --build`（GPU 追加 `-f docker-compose.gpu.yml`） | 浏览器访问 `http://<host>:9881/web/`；详见 [docs/docker-server.md](docs/docker-server.md) |
 | **Grok Bot 云电脑 / 纯 CPU VPS** | `bash scripts/setup-cloud-cpu.sh --build-gsv --download-models` | 免 `sudo`、`127.0.0.1:9881` 零穿透 24/7 常驻；详见 [docs/cloud-and-cpu.md](docs/cloud-and-cpu.md) |
 | **Google Colab 按需 GPU** | 打开 [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) | T4 / L4 / A100 临时极速推理 + Drive 缓存与公网 HTTPS 隧道 |

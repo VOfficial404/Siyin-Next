@@ -23,7 +23,7 @@ Siyin-Next 为 Grok Bot 提供**两种互补的接入模式**，你可以按自�
 ### 第一步：在 Grok Bot 云电脑终端一键部署
 
 ```bash
-git clone --depth 1 https://github.com/Arutoria2024/Siyin-Next.git ~/Siyin-Next
+git clone --depth 1 https://github.com/VOfficial404/Siyin-Next.git ~/Siyin-Next
 cd ~/Siyin-Next
 
 # 一键编译 Linux CPU 版 gsv_server + 下载校验 v1.1.0 模型 + 创建 Python venv + 后台常驻启动

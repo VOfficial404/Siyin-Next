@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/audio"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/tts"
-	"github.com/Arutoria2024/Siyin-Next/internal/version"
-	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/audio"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/tts"
+	"github.com/VOfficial404/Siyin-Next/internal/version"
+	"github.com/VOfficial404/Siyin-Next/internal/workbench"
 )
 
 type fakeBackend struct{}
@@ -310,7 +310,7 @@ func TestUpdateEndpointsAndStatusFields(t *testing.T) {
 	mockGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v9.9.9",
-			"html_url": "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v9.9.9",
+			"html_url": "https://github.com/VOfficial404/Siyin-Next/releases/tag/v9.9.9",
 			"body":     "New release notes",
 		})
 	}))

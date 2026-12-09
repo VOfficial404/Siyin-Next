@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
 )
 
 const upstreamReleaseAPI = "https://api.github.com/repos/Arutoria2024/Siyin/releases/latest"

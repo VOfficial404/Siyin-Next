@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
 )
 
 const firewallDisplayName = "祀音 Next - 局域网 API"

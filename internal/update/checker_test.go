@@ -11,21 +11,21 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/api"
-	"github.com/Arutoria2024/Siyin-Next/internal/config"
-	"github.com/Arutoria2024/Siyin-Next/internal/version"
+	"github.com/VOfficial404/Siyin-Next/internal/api"
+	"github.com/VOfficial404/Siyin-Next/internal/config"
+	"github.com/VOfficial404/Siyin-Next/internal/version"
 )
 
 func TestCheckerNewerVersionAndNotesTruncation(t *testing.T) {
 	longNotes := strings.Repeat("更新说明内容测试🎉", 120) // > 600 runes
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/Arutoria2024/Siyin-Next/releases/latest" {
+		if r.URL.Path != "/repos/VOfficial404/Siyin-Next/releases/latest" {
 			http.NotFound(w, r)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v0.3.0",
-			"html_url": "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0",
+			"html_url": "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.3.0",
 			"body":     longNotes,
 		})
 	}))
@@ -34,7 +34,7 @@ func TestCheckerNewerVersionAndNotesTruncation(t *testing.T) {
 	var saved config.UpdateConfig
 	chk := NewChecker(config.UpdateConfig{
 		Enabled:            true,
-		Repo:               "Arutoria2024/Siyin-Next",
+		Repo:               "VOfficial404/Siyin-Next",
 		CheckIntervalHours: 12,
 	}, func(u config.UpdateConfig) {
 		saved = u
@@ -68,14 +68,14 @@ func TestCheckerEqualAndOlderVersion(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v0.2.0",
-			"html_url": "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.2.0",
+			"html_url": "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.2.0",
 			"body":     "bugfixes",
 		})
 	}))
 	defer ts.Close()
 
 	// Equal version
-	chk := NewChecker(config.UpdateConfig{Enabled: true, Repo: "Arutoria2024/Siyin-Next"}, nil)
+	chk := NewChecker(config.UpdateConfig{Enabled: true, Repo: "VOfficial404/Siyin-Next"}, nil)
 	chk.SetCurrentVersion("v0.2.0")
 	chk.BaseAPIURL = ts.URL
 	chk.HTTPClient = ts.Client()
@@ -96,12 +96,12 @@ func TestCheckerIgnoredVersion(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v0.2.0",
-			"html_url": "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.2.0",
+			"html_url": "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.2.0",
 		})
 	}))
 	defer ts.Close()
 
-	chk := NewChecker(config.UpdateConfig{Enabled: true, Repo: "Arutoria2024/Siyin-Next"}, nil)
+	chk := NewChecker(config.UpdateConfig{Enabled: true, Repo: "VOfficial404/Siyin-Next"}, nil)
 	chk.SetCurrentVersion("v0.1.0")
 	chk.BaseAPIURL = ts.URL
 	chk.HTTPClient = ts.Client()
@@ -137,7 +137,7 @@ func TestChecker12HourCacheHitAndForceBypass(t *testing.T) {
 		hits.Add(1)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": "v0.2.0",
-			"html_url": "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.2.0",
+			"html_url": "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.2.0",
 		})
 	}))
 	defer ts.Close()
@@ -146,7 +146,7 @@ func TestChecker12HourCacheHitAndForceBypass(t *testing.T) {
 	now := baseTime
 	chk := NewChecker(config.UpdateConfig{
 		Enabled:            true,
-		Repo:               "Arutoria2024/Siyin-Next",
+		Repo:               "VOfficial404/Siyin-Next",
 		CheckIntervalHours: 12,
 	}, nil)
 	chk.SetCurrentVersion("v0.1.0")
@@ -232,9 +232,9 @@ func TestChecker404AndNetworkErrorFallback(t *testing.T) {
 
 	chk := NewChecker(config.UpdateConfig{
 		Enabled:      true,
-		Repo:         "Arutoria2024/Siyin-Next",
+		Repo:         "VOfficial404/Siyin-Next",
 		CachedLatest: "v0.2.0",
-		CachedURL:    "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.2.0",
+		CachedURL:    "https://github.com/VOfficial404/Siyin-Next/releases/tag/v0.2.0",
 	}, nil)
 	chk.SetCurrentVersion("v0.1.0")
 	chk.BaseAPIURL = ts404.URL

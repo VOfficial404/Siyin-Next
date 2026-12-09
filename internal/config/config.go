@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Arutoria2024/Siyin-Next/internal/version"
+	"github.com/VOfficial404/Siyin-Next/internal/version"
 )
 
 // Role defines access level for API and workbench endpoints.

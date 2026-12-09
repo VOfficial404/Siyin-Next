@@ -23,10 +23,28 @@ var (
 	bmpCharacter *ui.Bitmap
 )
 
+// PreloadAssets kicks off concurrent decoding of embedded UI bitmaps so
+// first-frame rendering in View() has zero image-decoding latency.
+func PreloadAssets() {
+	loadAssets()
+}
+
 func loadAssets() {
 	assetsOnce.Do(func() {
-		bmpLogo, _ = ui.DecodeBitmap(logoBytes)
-		bmpBanner, _ = ui.DecodeBitmap(bannerBytes)
-		bmpCharacter, _ = ui.DecodeBitmap(characterBytes)
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			bmpLogo, _ = ui.DecodeBitmap(logoBytes)
+		}()
+		go func() {
+			defer wg.Done()
+			bmpBanner, _ = ui.DecodeBitmap(bannerBytes)
+		}()
+		go func() {
+			defer wg.Done()
+			bmpCharacter, _ = ui.DecodeBitmap(characterBytes)
+		}()
+		wg.Wait()
 	})
 }

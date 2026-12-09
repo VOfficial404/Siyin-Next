@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-SIYIN_NEXT_REPO="Arutoria2024/Siyin-Next"
+SIYIN_NEXT_REPO="VOfficial404/Siyin-Next"
 SIYIN_NEXT_GIT="https://github.com/${SIYIN_NEXT_REPO}.git"
 SIYIN_NEXT_RELEASE_API="https://api.github.com/repos/${SIYIN_NEXT_REPO}/releases/latest"
 UPSTREAM_MODEL_TAG="v1.1.0"

@@ -10,7 +10,7 @@ Windows · macOS · Linux · Android · iOS · Web — Pure-Go Native UI (Go 1.2
 
 [简体中文](README.md) · English
 
-[![CI](https://github.com/Arutoria2024/Siyin-Next/actions/workflows/ci.yml/badge.svg)](https://github.com/Arutoria2024/Siyin-Next/actions/workflows/ci.yml)
+[![CI](https://github.com/VOfficial404/Siyin-Next/actions/workflows/ci.yml/badge.svg)](https://github.com/VOfficial404/Siyin-Next/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-46786B.svg)](LICENSE)
 
 <br>
@@ -43,7 +43,7 @@ Windows · macOS · Linux · Android · iOS · Web — Pure-Go Native UI (Go 1.2
 
 | Target | How to install / run | Notes |
 |---|---|---|
-| **Windows / macOS / Linux Desktop** | Download `siyin-app-*` & `siyin-*` from [GitHub Releases](https://github.com/Arutoria2024/Siyin-Next/releases) | Single-binary zero-CGO builds; desktop app embeds the local server & setup wizard |
+| **Windows / macOS / Linux Desktop** | Download `siyin-app-*` & `siyin-*` from [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) | Single-binary zero-CGO builds; desktop app embeds the local server & setup wizard |
 | **Linux Server / Docker (incl. CUDA)** | `docker compose up -d --build` (add `-f docker-compose.gpu.yml` for GPU) | Open `http://<host>:9881/web/`; see [docs/docker-server.md](docs/docker-server.md) |
 | **Grok Bot Cloud PC / CPU VPS** | `bash scripts/setup-cloud-cpu.sh --build-gsv --download-models` | Rootless `127.0.0.1:9881` 24/7 mode with zero tunneling; see [docs/cloud-and-cpu.md](docs/cloud-and-cpu.md) |
 | **Google Colab On-Demand GPU** | Open [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) | Fast T4 / L4 / A100 inference with Drive caching & temporary HTTPS tunnel |

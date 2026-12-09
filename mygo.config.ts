@@ -2,8 +2,8 @@
 export default {
   name: "Siyin-Next",
   displayName: "祀音 · Siyin-Next",
-  identifier: "io.github.arutoria2024.siyin-next",
-  version: "2.0.0",
+  identifier: "io.github.vofficial404.siyin-next",
+  version: "0.1.0",
   entry: "./cmd/siyin-app",
   nativeUI: true,
   icon: "./assets/logo.png",
@@ -11,11 +11,11 @@ export default {
     icon: "./assets/icons/si-voice.ico",
   },
   ios: {
-    bundleIdentifier: "io.github.arutoria2024.siyin-next",
+    bundleIdentifier: "io.github.vofficial404.siyin-next",
     minimumOSVersion: "16.0",
   },
   android: {
-    applicationId: "io.github.arutoria2024.siyinnext",
+    applicationId: "io.github.vofficial404.siyinnext",
     minSdk: 24,
   },
   web: {
