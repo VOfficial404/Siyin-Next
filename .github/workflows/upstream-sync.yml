@@ -63,21 +63,24 @@ jobs:
           if gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number' | grep -q '[0-9]'; then
             echo "Updated existing upstream sync PR."
           else
+            cat <<'EOF' > /tmp/upstream-sync-pr-body.md
+          自动检测到上游仓库 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin) 更新，已同步以下受管路径并通过 `go test -race ./...` 验证：
+
+          - `sidecar/`（上游 `app/frontend/`）
+          - `upstream/voices/`（上游音色清单模板）
+          - `docs/runtime-lock.json` 与 `docs/人声呼吸抑制与EQ处理规范.md`
+          - `upstream/lock.json`
+
+          不会覆盖 Siyin-Next 自有 Go 代码、用户配置或 API Token。
+
+          ### AI 维护审查清单（见 `AGENTS.md` SOP A）
+          - [ ] 检查上游本次提交是否修改了 `gsv.cpp` 引擎参数、新增语言或后处理滤波器参数
+          - [ ] 检查上游是否新增音色清单或通用音色配置格式
+          - [ ] 确认 `go vet ./...`、`go test -count=1 ./...` 与 7 目标（含 `js/wasm`）编译全部通过
+          EOF
             gh pr create \
               --title "chore(upstream): 同步上游 Arutoria2024/Siyin ${TAG} (${SHA})" \
-              --body "自动检测到上游仓库 [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin) 更新，已同步以下受管路径并通过 \`go test -race ./...\` 验证：
-
-- \`sidecar/\`（上游 \`app/frontend/\`）
-- \`upstream/voices/\`（上游音色清单模板）
-- \`docs/runtime-lock.json\` 与 \`docs/人声呼吸抑制与EQ处理规范.md\`
-- \`upstream/lock.json\`
-
-不会覆盖 Siyin-Next 自有 Go 代码、用户配置或 API Token。
-
-### AI 维护审查清单（见 \`AGENTS.md\` SOP A）
-- [ ] 检查上游本次提交是否修改了 \`gsv.cpp\` 引擎参数、新增语言或后处理滤波器参数
-- [ ] 检查上游是否新增音色清单或通用音色配置格式
-- [ ] 确认 \`go vet ./...\`、\`go test -count=1 ./...\` 与 7 目标（含 \`js/wasm\`）编译全部通过" \
+              --body-file /tmp/upstream-sync-pr-body.md \
               --base main \
               --head "$BRANCH"
           fi
