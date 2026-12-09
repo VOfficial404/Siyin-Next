@@ -22,7 +22,7 @@ var (
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 	)
 	stLogoBox = s.Of(
-		s.Width(34), s.Height(34), s.Radius(9), s.Overflow(s.Clip),
+		s.Width(44), s.Height(44), s.Radius(12), s.Overflow(s.Clip),
 	)
 
 	// Quiet integrated top header bar (merged with OS window controls via DragWindow)

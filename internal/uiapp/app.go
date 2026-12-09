@@ -293,13 +293,18 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 	ui.Row().Style(stFullWH).Children(func() {
 		// Unified full-height sidebar extending into integrated OS titlebar (NetEase/Linear style)
 		ui.Column().Style(stSidebar).Children(func() {
-			// Draggable top brand row with official Siyin logo.png
-			ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+			// Centered draggable brand lockup with generous top breathing room (away from OS window corner)
+			ui.Column().DragWindow().Style(s.Dynamic(func() s.Attr {
 				b := tb.Get()
-				leftPad := max(float32(10), b.Left)
+				topPad := float32(28)
+				if b.Left > 0 && b.Bottom > 0 {
+					// On macOS, clear traffic lights cleanly
+					topPad = max(topPad, b.Bottom+12)
+				}
 				return s.Of(
-					s.Width(s.Fill), s.MinHeight(max(b.Height, float32(62))),
-					s.Padding(16, 8, 12, leftPad), s.Gap(10), s.Align(s.Center),
+					s.Width(s.Fill),
+					s.Padding(topPad, 12, 16, 12),
+					s.Gap(8), s.Align(s.Center),
 				)
 			})).Children(func() {
 				if bmpLogo != nil {
@@ -307,13 +312,14 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 						ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
 					})
 				}
-				ui.Column().Style(s.Gap(1)).Children(func() {
+				ui.Column().Style(s.Of(s.Gap(2), s.Align(s.Center))).Children(func() {
 					ui.Text("祀音").Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
 					ui.Text("Siyin-Next").Style(stSmall)
 				})
 			})
 
-			ui.Box().Style(s.Height(4))
+			ui.Divider()
+			ui.Box().Style(s.Height(6))
 
 			// Primary vector-icon navigation
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(2))).Children(func() {
