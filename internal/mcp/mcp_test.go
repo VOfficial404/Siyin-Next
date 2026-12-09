@@ -360,3 +360,21 @@ func TestServeHTTP(t *testing.T) {
 		t.Fatalf("expected tool error payload, got %d %s", errRec.Code, errRec.Body.String())
 	}
 }
+
+func TestRichResultEmitsMCPAudioBlock(t *testing.T) {
+	payload := textContent(RichResult{
+		Text:          map[string]any{"ok": true, "audio_url": "/api/v1/mcp/audio/abc"},
+		AudioBase64:   "UklGRg==",
+		AudioMimeType: "audio/mpeg",
+	}, false)
+	content, ok := payload["content"].([]map[string]any)
+	if !ok || len(content) != 2 {
+		t.Fatalf("expected 2 MCP content blocks (text + audio), got %#v", payload)
+	}
+	if content[0]["type"] != "text" || !strings.Contains(content[0]["text"].(string), "/api/v1/mcp/audio/abc") {
+		t.Fatalf("unexpected text block: %#v", content[0])
+	}
+	if content[1]["type"] != "audio" || content[1]["mimeType"] != "audio/mpeg" || content[1]["data"] != "UklGRg==" {
+		t.Fatalf("unexpected audio block: %#v", content[1])
+	}
+}

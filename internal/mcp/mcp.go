@@ -29,6 +29,14 @@ type Operations interface {
 	Warmup(ctx context.Context, args map[string]any) (any, error)
 }
 
+// RichResult lets a tool return structured text metadata alongside an optional
+// standard MCP audio content block (for cloud agents like Grok Bot / Meta Muse).
+type RichResult struct {
+	Text          any
+	AudioBase64   string
+	AudioMimeType string
+}
+
 // Server serves JSON-RPC 2.0 MCP over stdio and Streamable HTTP.
 type Server struct {
 	ops Operations
@@ -84,16 +92,18 @@ func ToolSchemas() []map[string]any {
 		},
 		{
 			"name":        "tts_speak",
-			"description": "Synthesize text to a WAV file via the gateway; returns the file path, duration and timing.",
+			"description": "Synthesize text into audio via the gateway; returns local path, authenticated download audio_url, duration, and optionally an MCP audio content block (when return_audio=true).",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"text":         map[string]any{"type": "string", "description": "Text to synthesize (<=2000 chars)."},
 					"voice":        map[string]any{"type": "string", "description": "Voice name; defaults to default_voice (si)."},
 					"speed_factor": map[string]any{"type": "number", "description": "Speech speed; defaults to the voice's speed_factor (0.88)."},
-					"out_path":     map[string]any{"type": "string", "description": "New output WAV path; defaults to out/mcp_<ts>_<id>.wav."},
+					"out_path":     map[string]any{"type": "string", "description": "Optional output file path; defaults to out/mcp_<ts>_<id>.<format>."},
+					"format":       map[string]any{"type": "string", "enum": []string{"wav", "mp3", "opus", "ogg", "flac", "m4a"}, "description": "Output audio format; defaults to wav (mp3/ogg recommended for voice memos)."},
 					"text_lang":    map[string]any{"type": "string", "enum": langEnum, "description": "Text language; English uses en, mixed uses auto."},
 					"postprocess":  map[string]any{"type": "boolean", "description": "Offline breath suppression and EQ; default true."},
+					"return_audio": map[string]any{"type": "boolean", "description": "Include base64 MCP audio content block in response for cloud Agents (Grok Bot / Meta Muse); default false."},
 				},
 				"required":             []string{"text"},
 				"additionalProperties": false,
@@ -154,6 +164,17 @@ func ToolSchemas() []map[string]any {
 }
 
 func textContent(payload any, isErr bool) map[string]any {
+	var audioB64, audioMime string
+	if rich, ok := payload.(RichResult); ok {
+		payload = rich.Text
+		audioB64 = rich.AudioBase64
+		audioMime = rich.AudioMimeType
+	} else if richPtr, ok := payload.(*RichResult); ok && richPtr != nil {
+		payload = richPtr.Text
+		audioB64 = richPtr.AudioBase64
+		audioMime = richPtr.AudioMimeType
+	}
+
 	var text string
 	if s, ok := payload.(string); ok {
 		text = s
@@ -161,8 +182,19 @@ func textContent(payload any, isErr bool) map[string]any {
 		b, _ := json.Marshal(payload)
 		text = string(b)
 	}
+	content := []map[string]any{{"type": "text", "text": text}}
+	if audioB64 != "" {
+		if audioMime == "" {
+			audioMime = "audio/wav"
+		}
+		content = append(content, map[string]any{
+			"type":     "audio",
+			"data":     audioB64,
+			"mimeType": audioMime,
+		})
+	}
 	res := map[string]any{
-		"content": []map[string]any{{"type": "text", "text": text}},
+		"content": content,
 	}
 	if isErr {
 		res["isError"] = true

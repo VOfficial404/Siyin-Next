@@ -21,7 +21,7 @@ func main() {
 			Height:          840,
 			MinWidth:        360,
 			MinHeight:       620,
-			BackgroundColor: "light-dark(#F1F4EE, #0F1514)",
+			BackgroundColor: "light-dark(#F6F6F4, #111214)",
 			Content:         ui.View(app.View),
 		})
 		host.attachWindow(win)

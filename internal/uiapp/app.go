@@ -95,13 +95,20 @@ type App struct {
 	selectedText *ui.Signal[string]
 	waveform     *ui.Signal[[]float64]
 
-	// Bot wizard state
-	botChoice    *ui.Signal[botTarget]
-	botScopeIdx  *ui.Signal[int] // 0=local 127.0.0.1, 1=LAN/Docker
-	botToken     *ui.Signal[string]
-	botTestOK    *ui.Signal[bool]
-	botTestMsg   *ui.Signal[string]
-	showAdvanced *ui.Signal[bool]
+	// Bot wizard & install drawer state
+	botChoice         *ui.Signal[botTarget]
+	botScopeIdx       *ui.Signal[int] // 0=local 127.0.0.1, 1=LAN/Docker, 2=Tailscale/Tunnel
+	botModeIdx        *ui.Signal[int] // 0=SKILL.md / OpenAI, 1=MCP / GPT-SoVITS
+	botToken          *ui.Signal[string]
+	botTunnelURL      *ui.Signal[string]
+	botRevealKey      *ui.Signal[bool]
+	botShowFwCmd      *ui.Signal[bool]
+	botShowTunnelCmd  *ui.Signal[bool]
+	botTestOK         *ui.Signal[bool]
+	botTestMsg        *ui.Signal[string]
+	showAdvanced      *ui.Signal[bool]
+	showInstallDrawer *ui.Signal[bool]
+	showInstallNet    *ui.Signal[bool]
 
 	// Server snapshots
 	status   *ui.Signal[client.WorkbenchStatus]
@@ -188,12 +195,19 @@ func New(opts Options) *App {
 		selectedText: ui.NewSignal(""),
 		waveform:     ui.NewSignalFunc([]float64(nil), nil),
 
-		botChoice:    ui.NewSignal(botAstrBot),
-		botScopeIdx:  ui.NewSignal(0),
-		botToken:     ui.NewSignal(""),
-		botTestOK:    ui.NewSignal(false),
-		botTestMsg:   ui.NewSignal(""),
-		showAdvanced: ui.NewSignal(false),
+		botChoice:         ui.NewSignal(botAstrBot),
+		botScopeIdx:       ui.NewSignal(0),
+		botModeIdx:        ui.NewSignal(0),
+		botToken:          ui.NewSignal(""),
+		botTunnelURL:      ui.NewSignal(""),
+		botRevealKey:      ui.NewSignal(false),
+		botShowFwCmd:      ui.NewSignal(false),
+		botShowTunnelCmd:  ui.NewSignal(false),
+		botTestOK:         ui.NewSignal(false),
+		botTestMsg:        ui.NewSignal(""),
+		showAdvanced:      ui.NewSignal(false),
+		showInstallDrawer: ui.NewSignal(false),
+		showInstallNet:    ui.NewSignal(false),
 
 		status:   ui.NewSignalFunc(client.WorkbenchStatus{Voice: "si", Speed: 0.88, SampleRate: 24000}, nil),
 		tasks:    ui.NewSignalFunc([]api.TaskSummary(nil), nil),
@@ -256,13 +270,6 @@ func (a *App) View() {
 	})
 
 	ui.Box().Style(stRoot).Children(func() {
-		// Subtle atmospheric ink-wash mountain painting anchored at bottom-right
-		if bmpInkBackdrop != nil {
-			ui.Image(bmpInkBackdrop).Fit(ui.Cover).Style(s.Of(
-				s.Position(s.Absolute), s.Right(0), s.Bottom(0),
-				s.Width(640), s.Height(420), s.Opacity(0.16),
-			))
-		}
 		ui.Show(narrow,
 			func() { a.buildMobile(ctx) },
 			func() { a.buildDesktop(ctx) },
@@ -272,60 +279,52 @@ func (a *App) View() {
 
 func (a *App) buildDesktop(ctx *ui.Context) {
 	ui.Row().Style(stFullWH).Children(func() {
-		// Left floating rail (Siyin seal + navigation + character card + auto/light/dark)
-		ui.Column().Style(stRailOuter).Children(func() {
-			// Brand seal header
-			ui.Row().Style(s.Of(s.Padding(4, 6), s.Gap(10), s.Align(s.Center))).Children(func() {
+		// Unified full-height sidebar (one calm surface, zero stacked floating boxes)
+		ui.Column().Style(stSidebar).Children(func() {
+			// Brand mark
+			ui.Row().Style(s.Of(s.Padding(4, 6, 12, 6), s.Gap(10), s.Align(s.Center))).Children(func() {
 				ui.Box().Style(stSealBox).Children(func() {
-					ui.Text("祀").Style(s.Of(s.FontSize(20), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
+					ui.Text("祀").Style(s.Of(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
 				})
 				ui.Column().Style(s.Gap(1)).Children(func() {
-					ui.Text("祀音").Style(s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
-					ui.Text("Siyin-Next 工作台").Style(stSmall)
+					ui.Text("祀音").Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
+					ui.Text("Siyin-Next").Style(stSmall)
 				})
 			})
 
-			// Floating navigation card
-			ui.Column().Style(stRailCard).Children(func() {
+			// Compact primary navigation
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(2))).Children(func() {
 				a.navItem(ctx, tabStudio, "语音合成", "")
 				a.navItem(ctx, tabLibrary, "作品库", "tasks")
-				a.navItem(ctx, tabBot, "接入 Bot", "向导")
+				a.navItem(ctx, tabBot, "接入 Bot", "")
 				a.navItem(ctx, tabMonitor, "性能与上游", "")
 			})
 
 			ui.Spacer()
 
-			// Character identity pill (with embedded character.jpg!)
-			ui.Row().Style(s.Of(stRailCard, s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10))).Children(func() {
-				if bmpCharacter != nil {
-					ui.Box().Style(s.Of(s.Width(40), s.Height(40), s.Radius(20), s.Overflow(s.Clip), s.BorderWidth(1.5), s.BorderColor(s.Palette.Accent))).Children(func() {
-						ui.Image(bmpCharacter).Fit(ui.Cover).ObjectPosition(0.5, 0.2).Style(stFullWH)
-					})
-				}
-				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-					ui.Text(func() string { return "祀 · " + a.voice.Get() }).Style(stBold13)
-					ui.Text("GPT-SoVITS · v5turbo").Style(stSmall)
-				})
-			})
-
-			// 3-state OS-aware appearance switcher: Auto / Light / Dark
-			ui.Column().Style(s.Of(stRailCard, s.Padding(8), s.Gap(6))).Children(func() {
-				ui.Text("外观（默认跟随系统）").Style(stSmall)
+			// Quiet footer: hairline + compact 3-mode OS appearance switcher
+			ui.Divider()
+			ui.Box().Style(s.Of(s.Width(s.Fill), s.Padding(4, 0, 0, 0))).Children(func() {
 				ui.Segmented(a.themeMode, "自动", "浅色", "深色").Style(stFullW)
 			})
 		})
 
-		// Right workspace: top status strip + scrollable body + persistent player dock
+		// Right workspace: quiet top bar + optional slim install strip + scrollable content + conditional player dock
 		ui.Column().Style(stGrowFill).Children(func() {
 			a.buildTopBar(ctx)
-			ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(18, 24, 14, 24), s.Gap(12), s.MinHeight(0))).Children(func() {
+			a.firstRunInstallBanner(ctx)
+			ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(20, 24, 16, 24), s.Gap(12), s.MinHeight(0))).Children(func() {
 				a.noticeBanner()
-				a.firstRunInstallBanner(ctx)
 				ui.ScrollView().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.MinHeight(0))).Children(func() {
 					a.buildActivePage(ctx, false)
 				})
 			})
-			a.buildPlayerDock(ctx)
+			ui.Show(func() bool {
+				t := a.tab.Get()
+				return a.streaming.Get() || t == tabStudio || t == tabLibrary
+			}, func() {
+				a.buildPlayerDock(ctx)
+			})
 		})
 	})
 }
@@ -335,20 +334,33 @@ func (a *App) buildTopBar(ctx *ui.Context) {
 		ui.Text(func() string {
 			switch a.tab.Get() {
 			case tabStudio:
-				return "工作空间  ›  语音合成"
+				return "语音合成"
 			case tabLibrary:
-				return "工作空间  ›  作品库与队列"
+				return "作品库"
 			case tabBot:
-				return "工作空间  ›  Bot 与跨端接入向导"
+				return "接入 Bot"
 			default:
-				return "工作空间  ›  性能监控与上游同步"
+				return "性能与上游"
 			}
-		}).Style(stMuted)
+		}).Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
 
 		ui.Spacer()
 
-		// Live engine status pill
-		ui.Row().Style(s.Of(s.Padding(6, 12), s.Radius(99), s.Gap(8), s.Align(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border))).Children(func() {
+		// Quiet clickable status pill (clicking opens install drawer when runtime is missing)
+		ui.Row().Style(s.Of(
+			s.Padding(5, 11), s.Radius(99), s.Gap(8), s.Align(s.Center),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Cursor(s.CursorPointer),
+		)).Role(ui.RoleButton).Focusable().Label("引擎状态").OnClick(func() {
+			st := a.status.Peek()
+			if a.connected.Peek() && st.CanAdmin && !st.RuntimeReady {
+				a.showInstallDrawer.Update(func(v bool) bool { return !v })
+			} else {
+				a.tab.Set(tabMonitor)
+			}
+		}).Children(func() {
 			ui.Box().Style(s.Dynamic(func() s.Attr {
 				col := s.Palette.Danger
 				if a.connected.Get() {
@@ -359,7 +371,7 @@ func (a *App) buildTopBar(ctx *ui.Context) {
 						col = s.Palette.Warning
 					}
 				}
-				return s.Of(s.Width(8), s.Height(8), s.Radius(4), s.Background(col))
+				return s.Of(s.Width(7), s.Height(7), s.Radius(4), s.Background(col))
 			}))
 			ui.Text(func() string {
 				if !a.connected.Get() {
@@ -375,8 +387,8 @@ func (a *App) buildTopBar(ctx *ui.Context) {
 				if st.RuntimeReady {
 					return "引擎待启动"
 				}
-				return "需安装模型与引擎"
-			}).Style(stBold13)
+				return "未安装引擎"
+			}).Style(stMuted)
 		})
 
 		// One-click start engine right from top bar when runtime is installed but stopped
@@ -384,7 +396,7 @@ func (a *App) buildTopBar(ctx *ui.Context) {
 			st := a.status.Get()
 			return a.connected.Get() && st.CanAdmin && st.RuntimeReady && !st.EngineOK && !st.Starting
 		}, func() {
-			ui.PrimaryButton("启动语音引擎").OnClick(func() { a.triggerStartEngine(ctx) })
+			ui.PrimaryButton("启动引擎").OnClick(func() { a.triggerStartEngine(ctx) })
 		})
 	})
 }
@@ -453,28 +465,23 @@ func (a *App) navItem(ctx *ui.Context, id tabID, label, badge string) {
 			a.refreshAsync(ctx)
 		}
 	}).Children(func() {
+		// Slim vertical accent indicator for active route (Linear/native desktop feel)
+		ui.Box().Style(s.Dynamic(func() s.Attr {
+			if a.tab.Get() == id {
+				return s.Of(s.Width(3), s.Height(16), s.Radius(2), s.Background(s.Palette.Accent))
+			}
+			return s.Of(s.Width(3), s.Height(16), s.Background(s.Transparent))
+		}))
 		ui.Text(label).Style(s.Dynamic(func() s.Attr {
 			if a.tab.Get() == id {
-				return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.TextColor(s.Palette.AccentText))
+				return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.TextColor(s.Palette.Text))
 			}
-			return s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.Grow(1), s.TextColor(s.Palette.Text))
+			return s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.Grow(1), s.TextColor(s.Palette.TextMuted))
 		}))
 		if badge == "tasks" {
 			ui.Show(func() bool { return len(a.tasks.Get()) > 0 }, func() {
-				ui.Text(func() string { return strconv.Itoa(len(a.tasks.Get())) }).Style(s.Dynamic(func() s.Attr {
-					if a.tab.Get() == id {
-						return s.Of(s.FontSize(11), s.TextColor(s.Palette.AccentText))
-					}
-					return stSmall
-				}))
+				ui.Text(func() string { return strconv.Itoa(len(a.tasks.Get())) }).Style(stSmall)
 			})
-		} else if badge != "" {
-			ui.Text(badge).Style(s.Dynamic(func() s.Attr {
-				if a.tab.Get() == id {
-					return s.Of(s.FontSize(10), s.TextColor(s.Palette.AccentText))
-				}
-				return stAccent
-			}))
 		}
 	})
 }
@@ -510,29 +517,36 @@ func (a *App) noticeBanner() {
 	})
 }
 
-// firstRunInstallBanner guides brand-new users who have not yet downloaded the 2.8 GB upstream
-// engine/models: one-click download from Arutoria2024/Siyin Release OR attach existing folder!
+// firstRunInstallBanner renders a slim (~40px) non-intrusive top strip on Studio/Monitor
+// (never blocking Bot/Library unless user explicitly clicks the top-right status pill),
+// with mirror/proxy folded cleanly inside an expandable network option row.
 func (a *App) firstRunInstallBanner(ctx *ui.Context) {
-	show := func() bool {
+	showStrip := func() bool {
 		if !a.connected.Get() {
 			return false
 		}
 		st := a.status.Get()
-		return st.CanAdmin && (!st.RuntimeReady || st.Install.Active)
+		if !st.CanAdmin || (st.RuntimeReady && !st.Install.Active) {
+			return false
+		}
+		if st.Install.Active || a.showInstallDrawer.Get() {
+			return true
+		}
+		t := a.tab.Get()
+		return t == tabStudio || t == tabMonitor
 	}
-	ui.Show(show, func() {
-		ui.Column().Style(stInstallBanner).Children(func() {
-			ui.Row().Style(stRow12).Children(func() {
-				ui.Column().Style(s.Of(s.Grow(1), s.Gap(3))).Children(func() {
-					ui.Text("首次使用引导：安装「祀」推理引擎与音色模型").Style(stH2)
-					ui.Text(func() string {
-						ins := a.status.Get().Install
-						if ins.Message != "" {
-							return ins.Message
-						}
-						return "本仓库仅含轻量源码；点击右侧一键从上游 Arutoria2024/Siyin 下载官方便携包（约 2.8 GB，支持断点续传），或选择已下载的祀音目录。"
-					}).Style(stMuted)
-				})
+	ui.Show(showStrip, func() {
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(stInstallStrip).Children(func() {
+				ui.Box().Style(s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Warning)))
+				ui.Text(func() string {
+					ins := a.status.Get().Install
+					if ins.Message != "" {
+						return ins.Message
+					}
+					return "尚未安装本地「祀」推理引擎与音色模型（约 2.8 GB）"
+				}).Style(s.Of(stMuted, s.Grow(1)))
+
 				ui.Show(func() bool { return a.status.Get().Install.Active },
 					func() {
 						ui.Button("取消下载").OnClick(func() {
@@ -544,9 +558,18 @@ func (a *App) firstRunInstallBanner(ctx *ui.Context) {
 					},
 					func() {
 						ui.Row().Style(stRowGap).Children(func() {
+							ui.Button(func() string {
+								if a.showInstallNet.Get() {
+									return "收起网络选项"
+								}
+								return "镜像 / 代理"
+							}).OnClick(func() {
+								a.showInstallNet.Update(func(v bool) bool { return !v })
+							})
+							ui.Button("选择已有目录").OnClick(func() { a.pickAndAttachRuntimeDir(ctx) })
 							ui.PrimaryButton("一键下载引擎与模型").OnClick(func() {
 								opts := parseInstallMirrorOrProxy(a.installMirrorOrProxy.Peek())
-								a.notice.Set("正在从 GitHub 上游 Release 下载原版便携运行时包（支持断点续传）…")
+								a.notice.Set("正在从上游 Release 下载便携运行时包（支持断点续传）…")
 								go func() {
 									_, err := a.getClient().StartRuntimeInstallWithOptions(context.Background(), opts)
 									if err != nil {
@@ -555,21 +578,24 @@ func (a *App) firstRunInstallBanner(ctx *ui.Context) {
 									a.refreshAsync(ctx)
 								}()
 							})
-							ui.Button("选择已有祀音目录").OnClick(func() { a.pickAndAttachRuntimeDir(ctx) })
 						})
 					},
 				)
 			})
-			ui.Show(func() bool { return !a.status.Get().Install.Active }, func() {
-				ui.Row().Style(stRowC).Children(func() {
-					ui.Text("镜像 / 代理：").Style(stSmall)
-					ui.TextInput(a.installMirrorOrProxy).Placeholder("可选镜像前缀或代理，如 https://ghfast.top/ 或 http://127.0.0.1:7890").Style(stGrow)
+
+			ui.Show(func() bool { return !a.status.Get().Install.Active && a.showInstallNet.Get() }, func() {
+				ui.Row().Style(stInstallDrawer).Children(func() {
+					ui.Text("高级网络选项：").Style(stSmall)
+					ui.TextInput(a.installMirrorOrProxy).Placeholder("可选 GitHub 镜像前缀或代理，如 https://ghfast.top/ 或 http://127.0.0.1:7890").Style(stGrow)
 				})
 			})
+
 			ui.Show(func() bool { return a.status.Get().Install.Active }, func() {
-				ui.Meter(func() float64 {
-					return a.status.Get().Install.Percent / 100.0
-				}, 0, 1, nil).Style(stFullW)
+				ui.Box().Style(s.Of(s.Width(s.Fill), s.Padding(0, 24, 8, 24), s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))).Children(func() {
+					ui.Meter(func() float64 {
+						return a.status.Get().Install.Percent / 100.0
+					}, 0, 1, nil).Style(stFullW)
+				})
 			})
 		})
 	})
@@ -582,68 +608,31 @@ func (a *App) buildActivePage(ctx *ui.Context, narrow bool) {
 	ui.Show(func() bool { return a.tab.Get() == tabMonitor }, func() { a.buildMonitor(ctx) })
 }
 
-// buildStudio delivers the signature Siyin Studio: Lotus Hero Banner + Left Writing Canvas + Right Voice/Settings Column.
+// buildStudio delivers a focused, unhurried studio layout:
+// Left: spacious writing canvas (no competing top hero banner).
+// Right: ONE unified focal panel with「祀」visual art fading seamlessly into synthesis controls.
 func (a *App) buildStudio(ctx *ui.Context, narrow bool) {
 	emptyText := func() bool { return strings.TrimSpace(a.text.Get()) == "" }
 
-	ui.Column().Style(stColGap).Children(func() {
-		// Hero Banner with「祀」lotus artwork & smooth gradient scrim (no hard seam!)
-		ui.Box().Style(stBannerWrap).Children(func() {
-			if bmpBanner != nil {
-				ui.Image(bmpBanner).Fit(ui.Cover).ObjectPosition(0.62, 0.32).Style(s.Of(
-					s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
-				))
-			}
-			// Smooth horizontal scrim fading cleanly from Surface -> transparent over the artwork
-			scrim := ui.Box().Style(s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)))
-			scrim.Draw(func(p *ui.Painter, r ui.Rect) {
-				fadeEnd := min(r.W, float32(540))
-				const steps = 48
-				sliceW := fadeEnd / steps
-				base := ctx.Theme().Surface
-				for i := 0; i < steps; i++ {
-					t := float32(i) / float32(steps-1)
-					// Solid for first 45%, then smooth cosine ease-out to 0% alpha
-					var alpha float32
-					if t < 0.45 {
-						alpha = 0.94
-					} else {
-						u := (t - 0.45) / 0.55
-						alpha = 0.94 * (1 - u) * (1 - u)
-					}
-					c := s.RGBA(base.R, base.G, base.B, alpha)
-					x := r.X + float32(i)*sliceW
-					p.Line(x+sliceW/2, r.Y, x+sliceW/2, r.Y+r.H, sliceW+1, c)
-				}
-			})
-			ui.Column().Style(s.Of(
-				s.Position(s.Relative), s.Height(s.Fill), s.Padding(16, 24), s.Justify(s.Center), s.Gap(4),
-			)).Children(func() {
-				ui.Text("GPT-SoVITS v5turbo · 本地语音工作台").Style(stAccent)
-				ui.Text("熟悉的声音，即刻生成。").Style(s.Of(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
-				ui.Text("中英混合流式合成 · 抗混叠重采样 · 呼吸抑制与 EQ 后处理").Style(stSmall)
-			})
-		})
-
-		// Main 2-column desktop / 1-column mobile workspace
-		if narrow {
+	if narrow {
+		ui.Column().Style(stColGap).Children(func() {
 			a.buildStudioWriterCard(ctx, emptyText)
 			a.buildStudioSideCards(ctx)
-		} else {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16), s.Align(s.Start))).Children(func() {
-				ui.Column().Style(stGrowZero).Children(func() {
-					a.buildStudioWriterCard(ctx, emptyText)
-				})
-				ui.Column().Style(s.Of(s.Width(308), s.Gap(14))).Children(func() {
-					a.buildStudioSideCards(ctx)
-				})
-			})
-		}
+		})
+		return
+	}
+	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(20), s.Align(s.Start))).Children(func() {
+		ui.Column().Style(stGrowZero).Children(func() {
+			a.buildStudioWriterCard(ctx, emptyText)
+		})
+		ui.Column().Style(s.Of(s.Width(308), s.Gap(16))).Children(func() {
+			a.buildStudioSideCards(ctx)
+		})
 	})
 }
 
 func (a *App) buildStudioWriterCard(ctx *ui.Context, emptyText func() bool) {
-	ui.Column().Style(stCard).Children(func() {
+	ui.Column().Style(stPanel).Children(func() {
 		ui.Row().Style(stRowC).Children(func() {
 			ui.Text("合成文本").Style(stH2)
 			ui.Spacer()
@@ -655,11 +644,11 @@ func (a *App) buildStudioWriterCard(ctx *ui.Context, emptyText func() bool) {
 		})
 
 		ui.TextInput(a.title).Placeholder("作品标题（可选，留空自动按首句命名）").Style(stFullW)
-		ui.TextArea(a.text).Placeholder("在这里输入或粘贴需要合成的文字… 支持中文、英文及中英混合，长文将自动分段流式合成。").Style(s.Of(s.Width(s.Fill), s.Height(210)))
+		ui.TextArea(a.text).Placeholder("在这里输入或粘贴需要合成的文字… 支持中文、英文及中英混合，长文将自动分段流式合成。").Style(s.Of(s.Width(s.Fill), s.Height(336)))
 
-		// Quick sample phrases for zero-friction first audition
-		ui.Row().Style(s.Of(s.Gap(6), s.Align(s.Center), s.Wrap(true))).Children(func() {
-			ui.Text("快捷试听：").Style(stSmall)
+		// Quiet sample phrases inline
+		ui.Row().Style(s.Of(s.Gap(8), s.Align(s.Center), s.Wrap(true))).Children(func() {
+			ui.Text("示例：").Style(stSmall)
 			for _, sample := range []struct{ label, txt string }{
 				{"中文问候", "你好，我是祀，欢迎来到本地语音工作台。"},
 				{"中英混合", "Hello，今天的工作台状态很稳定，随时可以开始合成。"},
@@ -677,7 +666,7 @@ func (a *App) buildStudioWriterCard(ctx *ui.Context, emptyText func() bool) {
 			ui.Text(func() string {
 				n := len([]rune(strings.TrimSpace(a.text.Get())))
 				est := float64(n) / 4.5
-				return fmt.Sprintf("%d 字 · 预计 %.1f 秒  ·  Ctrl+Enter 试听", n, est)
+				return fmt.Sprintf("%d 字 · 预计 %.1f 秒 · Ctrl+Enter 试听", n, est)
 			}).Style(s.Of(stSmall, s.Grow(1)))
 
 			ui.Show(a.streaming,
@@ -685,7 +674,7 @@ func (a *App) buildStudioWriterCard(ctx *ui.Context, emptyText func() bool) {
 					ui.Button("停止播放").OnClick(func() { a.stopPlayback() })
 				},
 				func() {
-					ui.Button("实时流式试听").Disabled(emptyText).OnClick(func() {
+					ui.Button("实时试听").Disabled(emptyText).OnClick(func() {
 						a.startStreamListen(ctx)
 					})
 				},
@@ -698,53 +687,91 @@ func (a *App) buildStudioWriterCard(ctx *ui.Context, emptyText func() bool) {
 }
 
 func (a *App) buildStudioSideCards(ctx *ui.Context) {
-	// 1. Character Voice Card (with「祀」character.jpg centered cleanly on her eyes!)
-	ui.Column().Style(s.Of(stCard, s.Padding(12), s.Gap(8))).Children(func() {
-		ui.Text("当前音色").Style(stSmall)
-		if bmpCharacter != nil {
-			ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(78), s.Radius(12), s.Overflow(s.Clip), s.Position(s.Relative), s.BorderWidth(1), s.BorderColor(s.Palette.Border))).Children(func() {
-				ui.Image(bmpCharacter).Fit(ui.Cover).ObjectPosition(0.5, 0.45).Style(stFullWH)
-				ui.Box().Style(s.Of(s.Position(s.Absolute), s.Top(6), s.Left(6), s.Padding(2, 8), s.Radius(99), s.Background(s.Palette.Surface), s.Opacity(0.92))).Children(func() {
-					ui.Text("原仓库专用音色").Style(s.Of(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent)))
+	// Single unified inspector panel: one visual moment of「祀」blending seamlessly into parameters
+	ui.Column().Style(stPanelFlush).Children(func() {
+		// Top focal artwork with smooth vertical fade into Surface (zero hard seam!)
+		ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(136), s.Position(s.Relative), s.Overflow(s.Clip))).Children(func() {
+			if bmpBanner != nil {
+				ui.Image(bmpBanner).Fit(ui.Cover).ObjectPosition(0.56, 0.30).Style(s.Of(
+					s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+				))
+			}
+			fade := ui.Box().Style(s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0)))
+			fade.Draw(func(p *ui.Painter, r ui.Rect) {
+				const steps = 40
+				sliceH := r.H / steps
+				base := ctx.Theme().Surface
+				for i := 0; i < steps; i++ {
+					t := float32(i) / float32(steps-1)
+					// Keep upper artwork vivid, then smooth S-curve fade to solid Surface behind avatar/title
+					var alpha float32
+					if t > 0.22 {
+						u := min(float32(1.0), (t-0.22)/0.68)
+						alpha = u * u * (3 - 2*u)
+					}
+					c := s.RGBA(base.R, base.G, base.B, alpha)
+					y := r.Y + float32(i)*sliceH
+					p.Line(r.X, y+sliceH/2, r.X+r.W, y+sliceH/2, sliceH+1, c)
+				}
+			})
+			ui.Row().Style(s.Of(
+				s.Position(s.Absolute), s.Left(16), s.Right(16), s.Bottom(12),
+				s.Gap(10), s.Align(s.Center),
+			)).Children(func() {
+				if bmpCharacter != nil {
+					ui.Box().Style(s.Of(s.Width(40), s.Height(40), s.Radius(20), s.Overflow(s.Clip), s.BorderWidth(1.5), s.BorderColor(s.Palette.Surface))).Children(func() {
+						ui.Image(bmpCharacter).Fit(ui.Cover).ObjectPosition(0.5, 0.38).Style(stFullWH)
+					})
+				}
+				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
+					ui.Text(func() string { return "祀 · " + a.voice.Get() }).Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
+					ui.Text("GPT-SoVITS v5turbo · 默认 0.88x").Style(stSmall)
 				})
 			})
-		}
-		ui.Row().Style(stRowC).Children(func() {
-			ui.Text(func() string { return "祀 · " + a.voice.Get() }).Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.Grow(1)))
-			ui.Badge("v5turbo")
 		})
-		ui.Text("自然中文 / 中英混合 · 默认推荐 0.88x").Style(stSmall)
-		ui.Show(func() bool { return len(a.voices.Get()) > 1 }, func() {
-			ui.Row().Style(s.Of(s.Gap(6), s.Wrap(true))).Children(func() {
-				ui.For(a.voices, func(v string) string { return v }, func(v string) {
-					ui.Button(v).Style(s.Dynamic(func() s.Attr {
-						if a.voice.Get() == v {
-							return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
-						}
-						return s.Of()
-					})).OnClick(func() { a.voice.Set(v) })
+
+		// Synthesis controls (cleanly stacked inside the same surface, zero nested boxes)
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Padding(12, 16, 18, 16), s.Gap(12))).Children(func() {
+			ui.Show(func() bool { return len(a.voices.Get()) > 1 }, func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
+					ui.Text("音色切换").Style(stSmall)
+					ui.Row().Style(s.Of(s.Gap(6), s.Wrap(true))).Children(func() {
+						ui.For(a.voices, func(v string) string { return v }, func(v string) {
+							ui.Button(v).Style(s.Dynamic(func() s.Attr {
+								if a.voice.Get() == v {
+									return s.Of(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))
+								}
+								return s.Of()
+							})).OnClick(func() { a.voice.Set(v) })
+						})
+					})
 				})
+				ui.Divider()
 			})
+
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Row().Style(stRowC).Children(func() {
+					ui.Text("语速").Style(stBold13)
+					ui.Spacer()
+					ui.Text(func() string { return fmt.Sprintf("%.2fx", a.speed.Get()) }).Style(stAccent)
+					ui.Button("推荐").OnClick(func() { a.speed.Set(0.88) })
+				})
+				ui.StepSlider(a.speed, 0.60, 1.20, 0.02).Style(stFullW)
+			})
+
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Text("正文语言").Style(stBold13)
+				ui.Segmented(a.langIdx, langLabels...).Style(stFullW)
+			})
+
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Text("采样率").Style(stBold13)
+				ui.Segmented(a.srIdx, "24 kHz", "48 kHz").Style(stFullW)
+			})
+
+			ui.Divider()
+			ui.Checkbox(a.postprocess, "呼吸音抑制与 EQ 后处理")
 		})
-	})
-
-	// 2. Synthesis Settings Card (compact vertical rhythm so all controls fit above the fold)
-	ui.Column().Style(s.Of(stCard, s.Padding(12), s.Gap(8))).Children(func() {
-		ui.Row().Style(stRowC).Children(func() {
-			ui.Text("语速").Style(stBold13)
-			ui.Spacer()
-			ui.Text(func() string { return fmt.Sprintf("%.2fx", a.speed.Get()) }).Style(stAccent)
-			ui.Button("推荐").OnClick(func() { a.speed.Set(0.88) })
-		})
-		ui.StepSlider(a.speed, 0.60, 1.20, 0.02).Style(stFullW)
-
-		ui.Text("正文语言").Style(stBold13)
-		ui.Segmented(a.langIdx, langLabels...).Style(stFullW)
-
-		ui.Text("采样率").Style(stBold13)
-		ui.Segmented(a.srIdx, "24 kHz", "48 kHz").Style(stFullW)
-
-		ui.Checkbox(a.postprocess, "呼吸音抑制与 EQ 后处理")
 	})
 }
 
@@ -800,12 +827,11 @@ func (a *App) buildPlayerDock(ctx *ui.Context) {
 func (a *App) buildLibrary(ctx *ui.Context) {
 	ui.Column().Style(stColGap).Children(func() {
 		ui.Row().Style(stRow12).Children(func() {
-			ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-				ui.Text("作品库与任务队列").Style(stDisplay)
-				ui.Text(func() string {
-					return fmt.Sprintf("共 %d 个作品 · 断点续合成 · 保留原声母版 · 非阻塞导出", len(a.tasks.Get()))
-				}).Style(stMuted)
+			ui.Row().Style(stRowC).Children(func() {
+				ui.Text("导出格式").Style(stMuted)
+				ui.Segmented(a.exportFmtIdx, exportLabels...)
 			})
+			ui.Spacer()
 			ui.Button("导入音频").OnClick(func() { a.importAudioFile(ctx) })
 			ui.Button(func() string {
 				if a.status.Get().Paused {
@@ -830,11 +856,6 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 			ui.Button("刷新").OnClick(func() { a.refreshAsync(ctx) })
 		})
 
-		ui.Row().Style(stRowC).Children(func() {
-			ui.Text("导出格式：").Style(stMuted)
-			ui.Segmented(a.exportFmtIdx, exportLabels...)
-		})
-
 		ui.Show(func() bool { return a.status.Get().Hot }, func() {
 			ui.Row().Style(stNoticePill).Children(func() {
 				ui.Text("GPU 温度 ≥ 80°C，队列已自动温控暂停，降至 75°C 后自动恢复。").Style(stWarn)
@@ -842,20 +863,20 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 		})
 
 		ui.Show(func() bool { return a.selectedID.Get() != "" }, func() {
-			ui.Column().Style(stCard).Children(func() {
+			ui.Column().Style(stPanel).Children(func() {
 				ui.Row().Style(stRowC).Children(func() {
-					ui.Text("作品波形与正文预览").Style(stH2)
+					ui.Text("波形与正文预览").Style(stH2)
 					ui.Spacer()
 					ui.Button("收起").OnClick(func() { a.selectedID.Set("") })
 				})
-				wfBox := ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(76), s.Radius(10), s.Background(s.Palette.Background), s.Padding(6)))
+				wfBox := ui.Box().Style(s.Of(s.Width(s.Fill), s.Height(72), s.Radius(8), s.Background(s.Palette.Background), s.Padding(6)))
 				wfBox.Draw(func(p *ui.Painter, r ui.Rect) {
 					peaks := a.waveform.Peek()
 					if len(peaks) == 0 {
 						return
 					}
 					step := r.W / float32(len(peaks))
-					barW := max(1.5, step*0.65)
+					barW := max(1.5, step*0.62)
 					midY := r.Y + r.H/2
 					for i, pk := range peaks {
 						h := max(2, float32(pk)*(r.H-8))
@@ -875,84 +896,95 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 
 		ui.Show(func() bool { return len(a.tasks.Get()) == 0 },
 			func() {
-				ui.Column().Style(s.Of(stCard, s.Align(s.Center), s.Padding(36), s.Gap(8))).Children(func() {
+				ui.Column().Style(s.Of(stPanel, s.Align(s.Center), s.Padding(44), s.Gap(8))).Children(func() {
 					ui.Text("作品库还是空的").Style(stH1)
-					ui.Text("在「语音合成」写几句话点「开始合成」，或点右上角「导入音频」转换格式。").Style(stMuted)
+					ui.Text("在「语音合成」输入文字点击「开始合成」，或点右上角「导入音频」。").Style(stMuted)
 				})
 			},
 			func() {
-				ui.For(a.tasks, func(t api.TaskSummary) string { return t.ID }, func(task api.TaskSummary) {
-					a.taskCard(ctx, task)
+				// Single clean surface container with hairline-separated rows (zero stacked thick cards)
+				ui.Column().Style(stPanelFlush).Children(func() {
+					ui.For(a.tasks, func(t api.TaskSummary) string { return t.ID }, func(task api.TaskSummary) {
+						a.taskRow(ctx, task)
+					})
 				})
 			},
 		)
 	})
 }
 
-func (a *App) taskCard(ctx *ui.Context, task api.TaskSummary) {
-	ui.Column().Style(stCard).Children(func() {
-		ui.Row().Style(stRowC).Children(func() {
-			ui.Text(task.Title).Style(s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.Grow(1)))
-			ui.Badge(stateLabel(task.State))
+func (a *App) taskRow(ctx *ui.Context, task api.TaskSummary) {
+	ui.Column().Style(s.Of(
+		s.Width(s.Fill), s.Padding(14, 18), s.Gap(6),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+	)).Children(func() {
+		ui.Row().Style(stRow12).Children(func() {
+			ui.Column().Style(s.Of(s.Grow(1), s.Gap(3))).Children(func() {
+				ui.Row().Style(stRowC).Children(func() {
+					ui.Text(task.Title).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
+					ui.Text(stateLabel(task.State)).Style(stSmall)
+				})
+				voiceLabel := "祀 · " + task.Voice
+				if task.SourceType == "import" {
+					voiceLabel = "导入音频"
+				}
+				ui.Text(fmt.Sprintf("%s · %s · %.2fx · %d Hz · %d/%d 段 · %.1fs",
+					voiceLabel, task.TextLang, task.Speed, task.SampleRate, task.Done, task.Total, task.Duration)).Style(stSmall)
+			})
+			ui.Row().Style(stRowGap).Children(func() {
+				if task.State == "completed" {
+					ui.PrimaryButton("播放").OnClick(func() { a.playTaskAudio(ctx, task) })
+					ui.Button("波形").OnClick(func() { a.inspectTask(ctx, task.ID) })
+					ui.Button(func() string {
+						return "导出 " + exportLabels[a.exportFmtIdx.Get()]
+					}).OnClick(func() {
+						a.exportTask(ctx, task, exportFormats[a.exportFmtIdx.Peek()])
+					})
+				}
+				if task.State == "running" || task.State == "queued" {
+					ui.Button("取消").OnClick(func() {
+						go func(id string) {
+							_ = a.getClient().CancelTask(context.Background(), id)
+							a.refreshAsync(ctx)
+						}(task.ID)
+					})
+				}
+				if task.State == "failed" || task.State == "interrupted" || task.State == "cancelled" {
+					ui.Button("续合").OnClick(func() {
+						go func(id string) {
+							_ = a.getClient().RetryTask(context.Background(), id)
+							a.refreshAsync(ctx)
+						}(task.ID)
+					})
+				}
+				if task.State != "running" && task.State != "stopping" {
+					ui.Button("删除").OnClick(func() {
+						go func(id string) {
+							_ = a.getClient().DeleteTask(context.Background(), id)
+							a.refreshAsync(ctx)
+						}(task.ID)
+					})
+				}
+			})
 		})
-		voiceLabel := "祀 · " + task.Voice
-		if task.SourceType == "import" {
-			voiceLabel = "导入音频"
-		}
-		ui.Text(fmt.Sprintf("%s  |  %s  |  %.2fx  |  %d Hz  |  %d/%d 段  |  %.1fs",
-			voiceLabel, task.TextLang, task.Speed, task.SampleRate, task.Done, task.Total, task.Duration)).Style(stSmall)
 		if task.Error != "" {
 			ui.Text("错误：" + task.Error).Style(stDanger)
 		}
-		ui.Row().Style(stRowGap).Children(func() {
-			if task.State == "completed" {
-				ui.PrimaryButton("播放").OnClick(func() { a.playTaskAudio(ctx, task) })
-				ui.Button("波形/详情").OnClick(func() { a.inspectTask(ctx, task.ID) })
-				ui.Button(func() string {
-					return "导出 " + exportLabels[a.exportFmtIdx.Get()]
-				}).OnClick(func() {
-					a.exportTask(ctx, task, exportFormats[a.exportFmtIdx.Peek()])
-				})
-			}
-			if task.State == "running" || task.State == "queued" {
-				ui.Button("取消").OnClick(func() {
-					go func(id string) {
-						_ = a.getClient().CancelTask(context.Background(), id)
-						a.refreshAsync(ctx)
-					}(task.ID)
-				})
-			}
-			if task.State == "failed" || task.State == "interrupted" || task.State == "cancelled" {
-				ui.Button("断点续合").OnClick(func() {
-					go func(id string) {
-						_ = a.getClient().RetryTask(context.Background(), id)
-						a.refreshAsync(ctx)
-					}(task.ID)
-				})
-			}
-			ui.Spacer()
-			if task.State != "running" && task.State != "stopping" {
-				ui.Button("删除").OnClick(func() {
-					go func(id string) {
-						_ = a.getClient().DeleteTask(context.Background(), id)
-						a.refreshAsync(ctx)
-					}(task.ID)
-				})
-			}
-		})
 	})
 }
 
 func (a *App) buildMonitor(ctx *ui.Context) {
 	ui.Column().Style(stColGap).Children(func() {
 		ui.Row().Style(stRow12).Children(func() {
-			ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-				ui.Text("性能监控与上游同步").Style(stDisplay)
-				ui.Text("实时 GPU / 显存 / 温度曲线，以及本地引擎启停与上游 Arutoria2024/Siyin 同步").Style(stMuted)
-			})
+			ui.Text(func() string {
+				if g := a.status.Get().GPU; g != nil {
+					return g.Name
+				}
+				return "本机引擎与硬件遥测"
+			}).Style(s.Of(stH2, s.Grow(1)))
 			ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
 				ui.Row().Style(stRowGap).Children(func() {
-					ui.PrimaryButton("启动本地引擎").Disabled(func() bool {
+					ui.PrimaryButton("启动引擎").Disabled(func() bool {
 						st := a.status.Get()
 						return st.EngineOK || st.Starting
 					}).OnClick(func() { a.triggerStartEngine(ctx) })
@@ -973,39 +1005,62 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 			})
 		})
 
-		ui.Column().Style(stCard).Children(func() {
-			ui.Show(func() bool { return a.status.Get().GPU != nil },
-				func() {
-					ui.Text(func() string {
-						g := a.status.Get().GPU
-						if g == nil {
-							return ""
-						}
-						return fmt.Sprintf("%s  |  温度 %d°C  |  显存 %d / %d MB  |  负载 %d%%",
-							g.Name, g.TempC, g.VRAMUsedMB, g.VRAMTotalMB, g.UtilPct)
-					}).Style(stH2)
-					ui.Meter(func() float64 {
-						g := a.status.Get().GPU
-						if g == nil || g.VRAMTotalMB == 0 {
-							return 0
-						}
-						return float64(g.VRAMUsedMB) / float64(g.VRAMTotalMB)
-					}, 0, 1, nil).Style(stFullW)
-					ui.Meter(func() float64 {
-						g := a.status.Get().GPU
-						if g == nil {
-							return 0
-						}
-						return float64(g.UtilPct) / 100.0
-					}, 0, 1, nil).Style(stFullW)
-				},
-				func() {
+		// 3 crisp equal stat tiles (unslop stat-card rhythm above one wide chart)
+		ui.Show(func() bool { return a.status.Get().GPU != nil },
+			func() {
+				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12))).Children(func() {
+					ui.Column().Style(stStatTile).Children(func() {
+						ui.Text("GPU 温度").Style(stSmall)
+						ui.Text(func() string {
+							if g := a.status.Get().GPU; g != nil {
+								return fmt.Sprintf("%d°C", g.TempC)
+							}
+							return "—"
+						}).Style(stStatNum)
+						ui.Text("温控阈值 80°C").Style(stSmall)
+					})
+					ui.Column().Style(stStatTile).Children(func() {
+						ui.Text("显存占用").Style(stSmall)
+						ui.Text(func() string {
+							if g := a.status.Get().GPU; g != nil {
+								return fmt.Sprintf("%.1f / %.1f GB", float64(g.VRAMUsedMB)/1024.0, float64(g.VRAMTotalMB)/1024.0)
+							}
+							return "—"
+						}).Style(stStatNum)
+						ui.Meter(func() float64 {
+							g := a.status.Get().GPU
+							if g == nil || g.VRAMTotalMB == 0 {
+								return 0
+							}
+							return float64(g.VRAMUsedMB) / float64(g.VRAMTotalMB)
+						}, 0, 1, nil).Style(stFullW)
+					})
+					ui.Column().Style(stStatTile).Children(func() {
+						ui.Text("GPU 计算负载").Style(stSmall)
+						ui.Text(func() string {
+							if g := a.status.Get().GPU; g != nil {
+								return fmt.Sprintf("%d%%", g.UtilPct)
+							}
+							return "—"
+						}).Style(stStatNum)
+						ui.Meter(func() float64 {
+							g := a.status.Get().GPU
+							if g == nil {
+								return 0
+							}
+							return float64(g.UtilPct) / 100.0
+						}, 0, 1, nil).Style(stFullW)
+					})
+				})
+			},
+			func() {
+				ui.Box().Style(stPanel).Children(func() {
 					ui.Text("当前主机未上报 NVIDIA GPU 遥测（macOS Metal / AMD / Intel / 远程模式正常合成不受影响）。").Style(stMuted)
-				},
-			)
-		})
+				})
+			},
+		)
 
-		ui.Column().Style(stCard).Children(func() {
+		ui.Column().Style(stPanel).Children(func() {
 			ui.Text("最近 15 分钟 GPU 负载曲线 (%)").Style(stH2)
 			yAxis := chart.NewLinear(0, 100)
 			xAxis := chart.NewLinear(-15, 0)
@@ -1039,77 +1094,81 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 			}).Style(s.Of(s.Width(s.Fill), s.Height(180)))
 		})
 
-		// Upstream Arutoria2024/Siyin sync & voice rescan card
+		// Compact upstream Arutoria2024/Siyin sync panel
 		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Column().Style(stCard).Children(func() {
-				ui.Text("上游追踪与音色同步（Arutoria2024/Siyin）").Style(stH2)
-				ui.Text(func() string {
-					u := a.upstream.Get()
-					if u.Error != "" {
-						return "检查失败：" + u.Error
-					}
-					if u.LatestCommit == "" {
-						return "追踪上游仓库 Arutoria2024/Siyin 的音色清单、sidecar 与运行时锁定，点击检查更新。"
-					}
-					cur, lat := u.CurrentCommit, u.LatestCommit
-					if len(cur) > 7 {
-						cur = cur[:7]
-					}
-					if len(lat) > 7 {
-						lat = lat[:7]
-					}
-					if u.HasUpdate {
-						return fmt.Sprintf("发现上游更新：%s (%s) → %s (%s) · %s", u.CurrentTag, cur, u.LatestTag, lat, u.CommitMessage)
-					}
-					return fmt.Sprintf("已与上游保持同步：%s (%s)", u.CurrentTag, cur)
-				}).Style(stMuted)
-				ui.Row().Style(stRowGap).Children(func() {
-					ui.Button("检查上游更新").OnClick(func() {
-						a.notice.Set("正在查询 GitHub 上游 Arutoria2024/Siyin…")
-						go func() {
-							st, err := a.getClient().CheckUpstream(context.Background())
-							ctx.Post(func() {
-								if err != nil {
-									a.notice.Set("检查上游失败：" + err.Error())
-									return
-								}
-								a.upstream.Set(st)
-								if st.HasUpdate {
-									a.notice.Set("发现上游新版本 " + st.LatestTag + "，可点击「一键同步上游」")
-								} else {
-									a.notice.Set("当前已是上游最新版本")
-								}
-							})
-						}()
+			ui.Column().Style(stPanel).Children(func() {
+				ui.Row().Style(stRow12).Children(func() {
+					ui.Column().Style(s.Of(s.Grow(1), s.Gap(3))).Children(func() {
+						ui.Text("上游追踪与音色同步（Arutoria2024/Siyin）").Style(stH2)
+						ui.Text(func() string {
+							u := a.upstream.Get()
+							if u.Error != "" {
+								return "检查失败：" + u.Error
+							}
+							if u.LatestCommit == "" {
+								return "追踪上游仓库的音色清单、sidecar 与运行时版本，点击检查更新。"
+							}
+							cur, lat := u.CurrentCommit, u.LatestCommit
+							if len(cur) > 7 {
+								cur = cur[:7]
+							}
+							if len(lat) > 7 {
+								lat = lat[:7]
+							}
+							if u.HasUpdate {
+								return fmt.Sprintf("发现上游更新：%s (%s) → %s (%s) · %s", u.CurrentTag, cur, u.LatestTag, lat, u.CommitMessage)
+							}
+							return fmt.Sprintf("已与上游保持同步：%s (%s)", u.CurrentTag, cur)
+						}).Style(stMuted)
 					})
-					ui.PrimaryButton("一键同步上游").OnClick(func() {
-						a.notice.Set("正在拉取上游 sidecar 与音色清单（保留本机 Token）…")
-						go func() {
-							res, err := a.getClient().SyncUpstream(context.Background())
-							ctx.Post(func() {
-								if err != nil {
-									a.notice.Set("同步失败：" + err.Error())
-									return
-								}
-								a.notice.Set(fmt.Sprintf("上游同步完成（新增音色 %d 个，已更新 %d 项）", res.VoicesAdded, len(res.CopiedPaths)))
-							})
-							a.refreshAsync(ctx)
-						}()
-					})
-					ui.Button("重新扫描音色").OnClick(func() {
-						go func() {
-							added, voices, err := a.getClient().RescanVoices(context.Background())
-							ctx.Post(func() {
-								if err != nil {
-									a.notice.Set("扫描失败：" + err.Error())
-									return
-								}
-								if len(voices) > 0 {
-									a.voices.Set(voices)
-								}
-								a.notice.Set(fmt.Sprintf("音色扫描完成：新增 %d 个，当前共 %d 个", added, len(voices)))
-							})
-						}()
+					ui.Row().Style(stRowGap).Children(func() {
+						ui.Button("检查更新").OnClick(func() {
+							a.notice.Set("正在查询 GitHub 上游 Arutoria2024/Siyin…")
+							go func() {
+								st, err := a.getClient().CheckUpstream(context.Background())
+								ctx.Post(func() {
+									if err != nil {
+										a.notice.Set("检查上游失败：" + err.Error())
+										return
+									}
+									a.upstream.Set(st)
+									if st.HasUpdate {
+										a.notice.Set("发现上游新版本 " + st.LatestTag + "，可点击「一键同步」")
+									} else {
+										a.notice.Set("当前已是上游最新版本")
+									}
+								})
+							}()
+						})
+						ui.PrimaryButton("一键同步").OnClick(func() {
+							a.notice.Set("正在拉取上游 sidecar 与音色清单（保留本机 Token）…")
+							go func() {
+								res, err := a.getClient().SyncUpstream(context.Background())
+								ctx.Post(func() {
+									if err != nil {
+										a.notice.Set("同步失败：" + err.Error())
+										return
+									}
+									a.notice.Set(fmt.Sprintf("上游同步完成（新增音色 %d 个，已更新 %d 项）", res.VoicesAdded, len(res.CopiedPaths)))
+								})
+								a.refreshAsync(ctx)
+							}()
+						})
+						ui.Button("扫描音色").OnClick(func() {
+							go func() {
+								added, voices, err := a.getClient().RescanVoices(context.Background())
+								ctx.Post(func() {
+									if err != nil {
+										a.notice.Set("扫描失败：" + err.Error())
+										return
+									}
+									if len(voices) > 0 {
+										a.voices.Set(voices)
+									}
+									a.notice.Set(fmt.Sprintf("音色扫描完成：新增 %d 个，当前共 %d 个", added, len(voices)))
+								})
+							}()
+						})
 					})
 				})
 			})

@@ -1,33 +1,24 @@
-# Muse / Discord 语音 Bot 接入指南
+# Meta Muse 接入祀音 (Siyin-Next) 指南
 
-对于支持 OpenAI TTS 或 ElevenLabs 流式 TTS 的 Muse / Discord 语音机器人，均可直接将 TTS 端点指向 Siyin-Next。
+> 适用于 **Meta Muse** 个人 AI Agent（运行于云端 Secure VM，原生支持 Agent Skills `SKILL.md` 与远端 MCP 连接器）。
 
-## 1. 签发独立 Token
+## 第一步：建立公网 HTTPS 隧道
 
-```bash
-siyin config create-token --name "Muse" --role client
+Meta Muse 运行在云端隔离虚拟机中，需要公网 HTTPS 地址连回你的本地 Windows 电脑：
+
+```powershell
+# 使用 Cloudflare Tunnel 快速映射本地 9881 端口（无需公网 IP）
+cloudflared tunnel --url http://127.0.0.1:9881
 ```
 
-## 2. OpenAI TTS 方式（适合整句推送到语音频道）
+或在已安装 Tailscale 的环境下使用 `tailscale funnel 9881`，然后把得到的 `https://...` 地址填入 Siyin-Next「接入 Bot → 隧道 / Tailscale」。
 
-- **Endpoint**: `POST http://<HOST>:<PORT>/v1/audio/speech`
-- **Header**: `Authorization: Bearer <TOKEN>`
-- **Body**:
-```json
-{
-  "model": "tts-1",
-  "voice": "si",
-  "input": "你好，我是祀。",
-  "response_format": "opus",
-  "speed": 0.88
-}
-```
+## 第二步：签发只读 Key 并二选一接入
 
-## 3. 低延迟流式 PCM / ElevenLabs 兼容方式（适合边生成边播放）
+### 方案 A：导入 `SKILL.md`（推荐）
+在 Siyin-Next「接入 Bot → Meta Muse」点击「为 Meta Muse 生成专属 Key」，然后「复制 SKILL.md」或「导出 SKILL.md」导入 Muse Skills / Muse Code。
 
-- **Endpoint**: `POST http://<HOST>:<PORT>/v1/text-to-speech/si/stream?output_format=pcm_24000`
-- **Header**: `xi-api-key: <TOKEN>`（或 `Authorization: Bearer <TOKEN>`）
-- **Body**: `{"text": "你好，正在实时流式播报。", "text_lang": "auto"}`
-- **返回**: Chunked `audio/pcm`（24kHz / s16le / mono，48,000 bytes/s），可直接喂给语音管线。
-
-配置示例见 [tts-config.json](tts-config.json)。
+### 方案 B：配置远端 Streamable HTTP MCP
+- Endpoint: `https://<你的隧道域名>/mcp`
+- Header: `Authorization: Bearer <专属只读 Key>`
+- 支持 `tts_speak(text, format="mp3", return_audio=true)` 返回标准 MCP `audio` 内容块，同时返回可鉴权下载的 `audio_url`（`/api/v1/mcp/audio/{id}`），彻底避开云端虚拟机无法访问 Windows 本地路径的问题。

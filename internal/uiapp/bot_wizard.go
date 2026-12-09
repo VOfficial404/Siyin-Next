@@ -3,11 +3,14 @@ package uiapp
 import (
 	"context"
 	"fmt"
+	"net"
+	"os"
 	"strconv"
 	"strings"
 
 	"github.com/Arutoria2024/Siyin-Next/internal/client"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,338 +26,484 @@ const (
 )
 
 type botMeta struct {
-	ID       botTarget
-	Name     string
-	Tagline  string
-	RoleHint string
+	ID      botTarget
+	Name    string
+	Tagline string
 }
 
 var botTargets = []botMeta{
-	{botAstrBot, "AstrBot", "QQ / 微信 / TG 多平台机器人", "支持 OpenAI TTS 与 GPT-SoVITS 双方式"},
-	{botGrokBot, "Grok Bot", "自定义 OpenAI 语音或 MCP 机器人", "粘贴 .env 环境变量即可语音播报"},
-	{botMuse, "Muse / Discord", "语音频道流式播报 Bot", "支持 Opus 与低延迟 PCM 流式推送"},
-	{botMCP, "Claude / Cursor", "AI Agent MCP 语音工具", "本机 stdio 或远程 HTTP MCP 7 工具"},
-	{botMobile, "手机 / 远程设备", "iOS / Android / 另一台电脑", "一条 siyin:// 连接码秒连工作台"},
+	{botAstrBot, "AstrBot", "QQ / 微信 / TG 多平台机器人（OpenAI TTS / GPT-SoVITS）"},
+	{botGrokBot, "Grok Bot", "云端/个人电脑常驻 AI 助手（SKILL.md + MCP + Tailscale）"},
+	{botMuse, "Meta Muse", "云端安全虚拟机 AI Agent（SKILL.md + 远端 HTTP MCP）"},
+	{botMCP, "Claude / Cursor", "本地 stdio 或远端 Streamable HTTP MCP 语音工具"},
+	{botMobile, "手机 / 远程设备", "iOS / Android / 另一台电脑一键配对工作台"},
 }
 
-// buildBotWizard renders an approachable, step-by-step interactive guide so a
-// brand-new user can connect AstrBot / Grok Bot / Muse / MCP / Phone in under 1 minute.
+// buildBotWizard renders a clean top-switcher + 2-column desktop layout (stacking on mobile)
+// with zero card-in-card clutter, masked keys by default, and verified Bot integration guides.
 func (a *App) buildBotWizard(ctx *ui.Context, narrow bool) {
 	ui.Column().Style(stColGap).Children(func() {
-		ui.Column().Style(s.Gap(4)).Children(func() {
-			ui.Text("Bot 与跨端接入向导").Style(stDisplay)
-			ui.Text("跟着下面 3 步操作，即可把「祀」的声音接入 AstrBot、Grok Bot、Muse、AI Agent 或手机端。").Style(stMuted)
-		})
-
-		// ================================================================
-		// STEP 1: Choose which Bot / Device you want to connect
-		// ================================================================
-		ui.Column().Style(stCard).Children(func() {
-			a.stepHeader("1", "选择你要连接的 Bot 或设备", "点击下面对应卡片，下方会自动生成专属填表步骤与配置代码")
-			ui.Row().Style(s.Of(s.Gap(8), s.Wrap(true))).Children(func() {
-				for _, bm := range botTargets {
-					item := bm
-					ui.Column().Style(s.Dynamic(func() s.Attr {
-						base := s.Of(s.Padding(12, 14), s.Gap(3), s.Radius(14), s.Cursor(s.CursorPointer), s.BorderWidth(1.5))
-						if narrow {
-							base = s.Of(base, s.Width(s.Fill))
-						} else {
-							base = s.Of(base, s.Width(172))
-						}
-						if a.botChoice.Get() == item.ID {
-							return s.Of(base, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))
-						}
-						return s.Of(base, s.Background(s.Palette.Background), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover)))
-					})).Role(ui.RoleButton).Focusable().Label(item.Name).OnClick(func() {
-						a.botChoice.Set(item.ID)
-						a.botTestMsg.Set("")
-					}).Children(func() {
-						ui.Text(item.Name).Style(s.Dynamic(func() s.Attr {
-							if a.botChoice.Get() == item.ID {
-								return s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
-							}
-							return s.Of(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
-						}))
-						ui.Text(item.Tagline).Style(s.Dynamic(func() s.Attr {
-							if a.botChoice.Get() == item.ID {
-								return s.Of(s.FontSize(11), s.TextColor(s.Palette.AccentText))
-							}
-							return stSmall
-						}))
-					})
-				}
-			})
-		})
-
-		// ================================================================
-		// STEP 2: Network scope (Local vs LAN/Docker) + 1-Click Bot Token
-		// ================================================================
-		ui.Column().Style(stCard).Children(func() {
-			a.stepHeader("2", "选择运行位置，并生成专属安全 Key", "每个 Bot 建议单独签发一个只读调用 Key（无法停服务或改设置，随时可吊销）")
-
-			ui.Row().Style(stRow12).Children(func() {
-				ui.Text("Bot 在哪运行？").Style(stBold13)
-				ui.Segmented(a.botScopeIdx, "就在这台电脑 (127.0.0.1)", "Docker / 局域网其他设备")
-			})
-
-			// When user picks LAN/Docker, help them toggle LAN listener right here!
-			ui.Show(func() bool { return a.botScopeIdx.Get() == 1 }, func() {
-				ui.Column().Style(stQuietCard).Children(func() {
-					ui.Row().Style(stRowC).Children(func() {
-						ui.Text(func() string {
-							n := a.network.Get()
-							if n.Enabled && n.Listening {
-								return fmt.Sprintf("✓ 局域网入口已开启，正在监听端口 %d", n.Port)
-							}
-							return "局域网入口尚未开启：跨设备或 Docker 容器需要开启后才能访问"
-						}).Style(s.Dynamic(func() s.Attr {
-							n := a.network.Get()
-							if n.Enabled && n.Listening {
-								return s.Of(stSuccess, s.Grow(1))
-							}
-							return s.Of(stWarn, s.Grow(1))
-						}))
-						ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-							ui.TextInput(a.lanPortStr).Style(s.Width(80))
-							ui.PrimaryButton(func() string {
-								if a.network.Get().Enabled {
-									return "关闭局域网"
-								}
-								return "一键开启局域网"
-							}).OnClick(func() {
-								port, _ := strconv.Atoi(strings.TrimSpace(a.lanPortStr.Peek()))
-								if port == 0 {
-									port = 9890
-								}
-								target := !a.network.Peek().Enabled
-								go func() {
-									err := a.getClient().SetNetwork(context.Background(), target, port, nil)
-									ctx.Post(func() {
-										if err != nil {
-											a.notice.Set("局域网设置失败：" + err.Error())
-										} else if target {
-											a.notice.Set(fmt.Sprintf("已开启局域网入口（端口 %d），现在其他设备/Docker 可用下方地址接入", port))
-										} else {
-											a.notice.Set("已关闭局域网入口")
-										}
-									})
-									a.refreshAsync(ctx)
-								}()
-							})
-						})
-					})
-					ui.Text(func() string {
-						ips := a.status.Get().LANIPs
-						if len(ips) == 0 {
-							return "当前自动地址：" + a.effectiveBotBaseURL()
-						}
-						return fmt.Sprintf("检测到本机局域网 IP：%s（网卡 %s）→ 已自动填入下方配置", ips[0].Address, ips[0].Interface)
-					}).Style(stSmall)
-
-					// Windows Firewall status, 1-click UAC rule setup, and copyable admin PowerShell fallback
-					ui.Show(func() bool { return a.network.Get().Firewall.State != "unsupported" }, func() {
-						ui.Divider()
-						ui.Row().Style(stRowC).Children(func() {
-							ui.Text(func() string {
-								n := a.network.Get()
-								fw := n.Firewall
-								port := fw.Port
-								if port <= 0 {
-									port = n.Port
-								}
-								if port <= 0 {
-									port = 9890
-								}
-								if fw.State == "allowed" || fw.Enabled {
-									return fmt.Sprintf("Windows 防火墙：Allowed（已放行局域网 TCP 端口 %d）", port)
-								}
-								return fmt.Sprintf("Windows 防火墙：未放行（端口 %d，跨设备访问前需放行）", port)
-							}).Style(s.Dynamic(func() s.Attr {
-								fw := a.network.Get().Firewall
-								if fw.State == "allowed" || fw.Enabled {
-									return s.Of(stSuccess, s.Grow(1))
-								}
-								return s.Of(stWarn, s.Grow(1))
-							}))
-							ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-								ui.Button(func() string {
-									fw := a.network.Get().Firewall
-									if fw.State == "allowed" || fw.Enabled {
-										return "移除防火墙规则"
-									}
-									return "一键配置防火墙"
-								}).OnClick(func() {
-									cur := a.network.Peek().Firewall
-									enable := !(cur.State == "allowed" || cur.Enabled)
-									if enable {
-										a.notice.Set("正在请求管理员权限配置 Windows 防火墙（仅放行局域网 LocalSubnet）…")
-									} else {
-										a.notice.Set("正在移除 Windows 防火墙局域网放行规则…")
-									}
-									go func() {
-										fw, err := a.getClient().ApplyFirewall(context.Background(), enable)
-										ctx.Post(func() {
-											if err != nil {
-												a.notice.Set("配置防火墙失败：" + err.Error())
-												return
-											}
-											n := a.network.Peek()
-											n.Firewall = fw
-											a.network.Set(n)
-											if fw.State == "allowed" || fw.Enabled {
-												a.notice.Set("Windows 防火墙已放行局域网入站访问")
-											} else if fw.Message != "" {
-												a.notice.Set(fw.Message)
-											} else {
-												a.notice.Set("已更新 Windows 防火墙状态")
-											}
-										})
-										a.refreshAsync(ctx)
-									}()
-								})
-							})
-						})
-
-						ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
-							ui.Row().Style(stRowC).Children(func() {
-								ui.Text("管理员 PowerShell 手动放行命令（备选）：").Style(s.Of(stSmall, s.Grow(1)))
-								ui.Button("复制命令").Label("复制防火墙 PowerShell 命令").OnClick(func() {
-									ctx.WriteClipboard(a.effectiveFirewallCommand())
-									a.notice.Set("已复制管理员 PowerShell 防火墙放行命令")
-								})
-							})
-							ui.Column().Style(stCodeBox).Children(func() {
-								ui.Text(a.effectiveFirewallCommand).Style(stSmall)
-							})
-						})
-					})
-				})
-			})
-
-			// One-click token minting for the chosen Bot!
-			ui.Row().Style(stRow12).Children(func() {
-				ui.Show(func() bool { return a.status.Get().CanAdmin },
-					func() {
-						ui.PrimaryButton(func() string {
-							return "一键为 " + botTargets[a.botChoice.Get()].Name + " 生成专属 Key"
-						}).OnClick(func() {
-							name := botTargets[a.botChoice.Peek()].Name
-							go func() {
-								rec, err := a.getClient().CreateToken(context.Background(), name, config.RoleClient)
-								ctx.Post(func() {
-									if err != nil {
-										a.notice.Set("生成 Key 失败：" + err.Error())
-										return
-									}
-									a.botToken.Set(rec.Token)
-									a.notice.Set("已为 " + name + " 生成专属 Key 并自动填入下方第 3 步配置！")
-								})
-								a.refreshAsync(ctx)
-							}()
-						})
-					},
-					func() {
-						ui.Text("当前为远程连接，直接复用当前 Token，或在服务端电脑签发新 Key。").Style(stSmall)
-					},
-				)
-				ui.Text(func() string {
-					if tok := a.effectiveBotToken(); tok != "" && !strings.HasPrefix(tok, "<") {
-						if len(tok) > 16 {
-							return "当前已填入 Key：" + tok[:10] + "…" + tok[len(tok)-4:]
-						}
-						return "当前已填入 Key"
+		// Compact single-row target switcher (replaces 5 bulky multi-line cards)
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center))).Children(func() {
+			for _, bm := range botTargets {
+				item := bm
+				ui.Row().Style(s.Dynamic(func() s.Attr {
+					if a.botChoice.Get() == item.ID {
+						return stTabPillActive
 					}
-					return "尚未生成专属 Key（点击左侧按钮一键生成，或手动填入）"
-				}).Style(stMuted)
-			})
-		})
-
-		// ================================================================
-		// STEP 3: Exact copy-paste instructions + live connectivity test
-		// ================================================================
-		ui.Column().Style(stCard).Children(func() {
-			a.stepHeader("3", "照着下面步骤复制粘贴，然后点测试验证", "地址与 Key 均已自动替换为你当前机器的真实值")
-
-			ui.Show(func() bool { return a.botChoice.Get() == botAstrBot }, func() { a.guideAstrBot(ctx) })
-			ui.Show(func() bool { return a.botChoice.Get() == botGrokBot }, func() { a.guideGrokBot(ctx) })
-			ui.Show(func() bool { return a.botChoice.Get() == botMuse }, func() { a.guideMuse(ctx) })
-			ui.Show(func() bool { return a.botChoice.Get() == botMCP }, func() { a.guideMCP(ctx) })
-			ui.Show(func() bool { return a.botChoice.Get() == botMobile }, func() { a.guideMobile(ctx) })
-
-			ui.Divider()
-			ui.Row().Style(stRow12).Children(func() {
-				ui.PrimaryButton("一键测试 Bot 接口连通性").OnClick(func() {
-					u := a.effectiveBotBaseURL()
-					tok := a.effectiveBotToken()
-					a.botTestMsg.Set("正在使用该地址与 Key 测试 /v1/models 与 /v1/health…")
-					go func() {
-						ok, msg := client.TestBotConnection(context.Background(), u, tok)
-						ctx.Post(func() {
-							a.botTestOK.Set(ok)
-							a.botTestMsg.Set(msg)
-						})
-					}()
-				})
-				ui.Show(func() bool { return a.botTestMsg.Get() != "" }, func() {
-					ui.Text(a.botTestMsg).Style(s.Dynamic(func() s.Attr {
-						if a.botTestOK.Get() {
-							return s.Of(stSuccess, s.Grow(1))
+					return stTabPillIdle
+				})).Role(ui.RoleButton).Focusable().Label(item.Name).OnClick(func() {
+					a.botChoice.Set(item.ID)
+					a.botModeIdx.Set(0)
+					a.botTestMsg.Set("")
+					// Cloud VM agents (Grok Bot / Meta Muse) cannot reach 127.0.0.1; default to Tunnel/Tailscale.
+					if (item.ID == botGrokBot || item.ID == botMuse) && a.botScopeIdx.Peek() == 0 {
+						a.botScopeIdx.Set(2)
+					} else if item.ID == botMobile && a.botScopeIdx.Peek() == 0 {
+						a.botScopeIdx.Set(1)
+					}
+				}).Children(func() {
+					ui.Text(item.Name).Style(s.Dynamic(func() s.Attr {
+						if a.botChoice.Get() == item.ID {
+							return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 						}
-						return s.Of(stDanger, s.Grow(1))
+						return s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 					}))
 				})
-			})
+			}
 		})
 
-		// ================================================================
-		// Advanced drawer: client server profile switching & token revocation
-		// ================================================================
-		ui.Column().Style(stCard).Children(func() {
-			ui.Row().Style(stRowC).Children(func() {
-				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-					ui.Text("高级：切换本客户端连接的服务端 / 管理已有 Token").Style(stH2)
-					ui.Text("手机端或远程电脑可在此粘贴 siyin:// 连接码，管理员可在此吊销旧 Bot Key").Style(stSmall)
+		// Main 2-column split: Left = Connection & Key, Right = Ready-to-copy Config & Test
+		if narrow {
+			a.buildBotLeftPanel(ctx)
+			a.buildBotRightPanel(ctx)
+		} else {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(16), s.Align(s.Start))).Children(func() {
+				ui.Column().Style(s.Of(s.Width(356), s.Gap(12))).Children(func() {
+					a.buildBotLeftPanel(ctx)
 				})
-				ui.Button(func() string {
-					if a.showAdvanced.Get() {
-						return "收起高级设置"
-					}
-					return "展开高级设置"
-				}).OnClick(func() {
-					a.showAdvanced.Update(func(v bool) bool { return !v })
+				ui.Column().Style(stGrowZero).Children(func() {
+					a.buildBotRightPanel(ctx)
 				})
 			})
-			ui.Show(a.showAdvanced, func() {
+		}
+
+		// Optional collapsible drawer for client profile switching & token revocation
+		ui.Show(a.showAdvanced, func() {
+			ui.Column().Style(stPanel).Children(func() {
+				ui.Row().Style(stRowC).Children(func() {
+					ui.Text("客户端服务端切换与 Token 管理").Style(stH2)
+					ui.Spacer()
+					ui.Button("收起").OnClick(func() { a.showAdvanced.Set(false) })
+				})
 				a.buildAdvancedConnAndTokens(ctx)
 			})
 		})
 	})
 }
 
-func (a *App) stepHeader(num, title, subtitle string) {
-	ui.Row().Style(stRow12).Children(func() {
-		ui.Box().Style(stStepNo).Children(func() {
-			ui.Text(num).Style(s.Of(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText)))
+func (a *App) buildBotLeftPanel(ctx *ui.Context) {
+	ui.Column().Style(stPanel).Children(func() {
+		// Section 1: Network reachability (Local / LAN / Tailscale & HTTPS Tunnel)
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+			ui.Text("运行位置与网络").Style(stH2)
+			ui.Segmented(a.botScopeIdx, "本机", "局域网", "隧道 / Tailscale").Style(stFullW)
+
+			// Mode 0: Local loopback
+			ui.Show(func() bool { return a.botScopeIdx.Get() == 0 }, func() {
+				ui.Text(func() string {
+					return "使用本机回环地址 " + a.baseURLSig.Get() + "（仅本机进程可访问，适合本地 AstrBot / Claude Desktop）。"
+				}).Style(stSmall)
+			})
+
+			// Mode 1: LAN / Docker + Windows Firewall controls
+			ui.Show(func() bool { return a.botScopeIdx.Get() == 1 }, func() {
+				a.buildBotLANControls(ctx)
+			})
+
+			// Mode 2: Tailscale / Public HTTPS Tunnel (for Grok Bot & Meta Muse cloud VMs)
+			ui.Show(func() bool { return a.botScopeIdx.Get() == 2 }, func() {
+				a.buildBotTunnelControls(ctx)
+			})
 		})
-		ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-			ui.Text(title).Style(stH2)
-			ui.Text(subtitle).Style(stSmall)
+
+		ui.Divider()
+
+		// Section 2: Least-privilege Bot Key (masked by default)
+		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+			ui.Row().Style(stRowC).Children(func() {
+				ui.Text("专属调用 Key").Style(s.Of(stH2, s.Grow(1)))
+				ui.Button(func() string {
+					if a.botRevealKey.Get() {
+						return "隐藏明文"
+					}
+					return "显示明文"
+				}).OnClick(func() {
+					a.botRevealKey.Update(func(v bool) bool { return !v })
+				})
+			})
+			ui.Text(func() string {
+				tok := a.effectiveBotToken()
+				if tok == "" || strings.HasPrefix(tok, "<") {
+					return "尚未签发专属 Key（建议为每个 Bot 单独生成只读调用 Key）"
+				}
+				return "当前 Key：" + a.displayToken(tok)
+			}).Style(stSmall)
+
+			ui.Show(func() bool { return a.status.Get().CanAdmin },
+				func() {
+					ui.PrimaryButton(func() string {
+						return "为 " + botTargets[a.botChoice.Get()].Name + " 生成专属 Key"
+					}).Style(stFullW).OnClick(func() {
+						name := botTargets[a.botChoice.Peek()].Name
+						go func() {
+							rec, err := a.getClient().CreateToken(context.Background(), name, config.RoleClient)
+							ctx.Post(func() {
+								if err != nil {
+									a.notice.Set("生成 Key 失败：" + err.Error())
+									return
+								}
+								a.botToken.Set(rec.Token)
+								a.notice.Set("已为 " + name + " 签发只读调用 Key 并自动填入右侧配置")
+							})
+							a.refreshAsync(ctx)
+						}()
+					})
+				},
+				func() {
+					ui.Text("当前为远程只读客户端，将复用当前连接 Token。").Style(stSmall)
+				},
+			)
+		})
+
+		ui.Divider()
+
+		// Quiet toggle for advanced profile/token management
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text("服务端切换 / 吊销旧 Key").Style(s.Of(stSmall, s.Grow(1)))
+			ui.Button(func() string {
+				if a.showAdvanced.Get() {
+					return "收起"
+				}
+				return "管理"
+			}).OnClick(func() {
+				a.showAdvanced.Update(func(v bool) bool { return !v })
+			})
 		})
 	})
 }
 
+func (a *App) buildBotLANControls(ctx *ui.Context) {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text(func() string {
+				n := a.network.Get()
+				if n.Enabled && n.Listening {
+					return fmt.Sprintf("局域网已监听 :%d", n.Port)
+				}
+				return "局域网入口未开启"
+			}).Style(s.Dynamic(func() s.Attr {
+				n := a.network.Get()
+				if n.Enabled && n.Listening {
+					return s.Of(stSuccess, s.Grow(1))
+				}
+				return s.Of(stWarn, s.Grow(1))
+			}))
+			ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
+				ui.TextInput(a.lanPortStr).Style(s.Width(68))
+				ui.Button(func() string {
+					if a.network.Get().Enabled {
+						return "关闭"
+					}
+					return "开启局域网"
+				}).OnClick(func() { a.toggleLANListener(ctx) })
+			})
+		})
+
+		ui.Text(func() string {
+			if ip, iface := a.detectPrivateLANIP(); ip != "" {
+				return fmt.Sprintf("本机局域网 IP：%s（%s）", ip, iface)
+			}
+			return "未检测到私有局域网 IP，请检查网络连接"
+		}).Style(stSmall)
+
+		// Inline Windows Firewall status + 1-click button + collapsible manual command
+		ui.Show(func() bool { return a.network.Get().Firewall.State != "unsupported" }, func() {
+			ui.Divider()
+			ui.Row().Style(stRowC).Children(func() {
+				ui.Text(func() string {
+					fw := a.network.Get().Firewall
+					if fw.State == "allowed" || fw.Enabled {
+						return "防火墙：已放行"
+					}
+					return "防火墙：未放行"
+				}).Style(s.Dynamic(func() s.Attr {
+					fw := a.network.Get().Firewall
+					if fw.State == "allowed" || fw.Enabled {
+						return s.Of(stSuccess, s.Grow(1))
+					}
+					return s.Of(stWarn, s.Grow(1))
+				}))
+				ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
+					ui.Button(func() string {
+						fw := a.network.Get().Firewall
+						if fw.State == "allowed" || fw.Enabled {
+							return "移除规则"
+						}
+						return "一键配置防火墙"
+					}).OnClick(func() { a.toggleWindowsFirewall(ctx) })
+				})
+				ui.Button(func() string {
+					if a.botShowFwCmd.Get() {
+						return "收起"
+					}
+					return "手动命令"
+				}).OnClick(func() {
+					a.botShowFwCmd.Update(func(v bool) bool { return !v })
+				})
+			})
+
+			ui.Show(a.botShowFwCmd, func() {
+				ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+					ui.Column().Style(stCodeBox).Children(func() {
+						ui.Text(a.effectiveFirewallCommand).Style(stSmall)
+					})
+					ui.Button("复制命令").Label("复制防火墙 PowerShell 命令").OnClick(func() {
+						ctx.WriteClipboard(a.effectiveFirewallCommand())
+						a.notice.Set("已复制管理员 PowerShell 防火墙放行命令")
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) buildBotTunnelControls(ctx *ui.Context) {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+		ui.Text("云端 Bot（Grok Bot / Meta Muse）无法访问 127.0.0.1，需填写 Tailscale IP 或公网 HTTPS 隧道地址：").Style(stSmall)
+		ui.TextInput(a.botTunnelURL).Placeholder("如 https://tts.example.com 或 http://100.x.y.z:9890").Style(stFullW)
+
+		ui.Show(func() bool {
+			ip, _ := a.detectTailscaleIP()
+			return ip != ""
+		}, func() {
+			ui.Row().Style(stRowC).Children(func() {
+				ui.Text(func() string {
+					ip, _ := a.detectTailscaleIP()
+					return "检测到 Tailscale：" + ip
+				}).Style(s.Of(stSuccess, s.Grow(1)))
+				ui.Button("填入 Tailscale").OnClick(func() {
+					ip, _ := a.detectTailscaleIP()
+					port := a.network.Peek().Port
+					if port <= 0 {
+						port = 9890
+					}
+					if ip != "" {
+						a.botTunnelURL.Set(fmt.Sprintf("http://%s:%d", ip, port))
+					}
+				})
+			})
+		})
+
+		ui.Show(func() bool {
+			return a.status.Get().CanAdmin && !a.network.Get().Enabled
+		}, func() {
+			ui.Row().Style(stRowC).Children(func() {
+				ui.Text("走 Tailscale IP 直连需先开启局域网监听").Style(s.Of(stSmall, s.Grow(1)))
+				ui.Button("开启监听").OnClick(func() { a.toggleLANListener(ctx) })
+			})
+		})
+
+		ui.Row().Style(stRowC).Children(func() {
+			ui.Text("还没有公网隧道？").Style(s.Of(stSmall, s.Grow(1)))
+			ui.Button(func() string {
+				if a.botShowTunnelCmd.Get() {
+					return "收起穿透命令"
+				}
+				return "穿透命令"
+			}).OnClick(func() {
+				a.botShowTunnelCmd.Update(func(v bool) bool { return !v })
+			})
+		})
+
+		ui.Show(a.botShowTunnelCmd, func() {
+			cfCmd := "cloudflared tunnel --url " + a.baseURLSig.Get()
+			tsCmd := "tailscale funnel 9881"
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text("Cloudflare 临时 HTTPS 隧道（零配置）：").Style(stSmall)
+					ui.Text(cfCmd).Style(stBody)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.Button("复制 cloudflared").OnClick(func() {
+						ctx.WriteClipboard(cfCmd)
+						a.notice.Set("已复制 cloudflared 隧道命令")
+					})
+					ui.Button("复制 tailscale funnel").OnClick(func() {
+						ctx.WriteClipboard(tsCmd)
+						a.notice.Set("已复制 tailscale funnel 命令")
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) buildBotRightPanel(ctx *ui.Context) {
+	ui.Column().Style(stPanel).Children(func() {
+		// Header with selected Bot name + tagline
+		ui.Row().Style(stRow12).Children(func() {
+			ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
+				ui.Text(func() string { return botTargets[a.botChoice.Get()].Name + " 接入配置" }).Style(stH1)
+				ui.Text(func() string { return botTargets[a.botChoice.Get()].Tagline }).Style(stMuted)
+			})
+		})
+
+		ui.Show(func() bool { return a.botChoice.Get() == botAstrBot }, func() { a.guideAstrBot(ctx) })
+		ui.Show(func() bool { return a.botChoice.Get() == botGrokBot }, func() { a.guideGrokBot(ctx) })
+		ui.Show(func() bool { return a.botChoice.Get() == botMuse }, func() { a.guideMuse(ctx) })
+		ui.Show(func() bool { return a.botChoice.Get() == botMCP }, func() { a.guideMCP(ctx) })
+		ui.Show(func() bool { return a.botChoice.Get() == botMobile }, func() { a.guideMobile(ctx) })
+
+		ui.Divider()
+
+		// Connectivity test footer (secondary button keeps a single accent CTA per panel)
+		ui.Row().Style(stRow12).Children(func() {
+			ui.Button("一键测试 Bot 接口连通性").OnClick(func() {
+				u := a.effectiveBotBaseURL()
+				tok := a.effectiveBotToken()
+				a.botTestMsg.Set("正在测试 " + u + "/v1/models 与 /v1/health…")
+				go func() {
+					ok, msg := client.TestBotConnection(context.Background(), u, tok)
+					ctx.Post(func() {
+						a.botTestOK.Set(ok)
+						a.botTestMsg.Set(msg)
+					})
+				}()
+			})
+			ui.Show(func() bool { return a.botTestMsg.Get() != "" }, func() {
+				ui.Text(a.botTestMsg).Style(s.Dynamic(func() s.Attr {
+					if a.botTestOK.Get() {
+						return s.Of(stSuccess, s.Grow(1))
+					}
+					return s.Of(stDanger, s.Grow(1))
+				}))
+			})
+		})
+	})
+}
+
+func (a *App) toggleLANListener(ctx *ui.Context) {
+	port, _ := strconv.Atoi(strings.TrimSpace(a.lanPortStr.Peek()))
+	if port == 0 {
+		port = 9890
+	}
+	target := !a.network.Peek().Enabled
+	go func() {
+		err := a.getClient().SetNetwork(context.Background(), target, port, nil)
+		ctx.Post(func() {
+			if err != nil {
+				a.notice.Set("局域网设置失败：" + err.Error())
+			} else if target {
+				a.notice.Set(fmt.Sprintf("已开启局域网监听（端口 %d）", port))
+			} else {
+				a.notice.Set("已关闭局域网监听")
+			}
+		})
+		a.refreshAsync(ctx)
+	}()
+}
+
+func (a *App) toggleWindowsFirewall(ctx *ui.Context) {
+	cur := a.network.Peek().Firewall
+	enable := !(cur.State == "allowed" || cur.Enabled)
+	if enable {
+		a.notice.Set("正在请求管理员权限配置 Windows 防火墙（仅放行局域网 LocalSubnet）…")
+	} else {
+		a.notice.Set("正在移除 Windows 防火墙局域网放行规则…")
+	}
+	go func() {
+		fw, err := a.getClient().ApplyFirewall(context.Background(), enable)
+		ctx.Post(func() {
+			if err != nil {
+				a.notice.Set("配置防火墙失败：" + err.Error())
+				return
+			}
+			n := a.network.Peek()
+			n.Firewall = fw
+			a.network.Set(n)
+			if fw.State == "allowed" || fw.Enabled {
+				a.notice.Set("Windows 防火墙已放行局域网入站访问")
+			} else if fw.Message != "" {
+				a.notice.Set(fw.Message)
+			} else {
+				a.notice.Set("已更新 Windows 防火墙状态")
+			}
+		})
+		a.refreshAsync(ctx)
+	}()
+}
+
+func isTailscaleIP(addr string) bool {
+	ip := net.ParseIP(strings.TrimSpace(addr))
+	if ip == nil {
+		return false
+	}
+	ip4 := ip.To4()
+	if ip4 == nil {
+		return false
+	}
+	// Tailscale CGNAT range 100.64.0.0/10
+	return ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127
+}
+
+func (a *App) detectTailscaleIP() (string, string) {
+	for _, info := range a.status.Get().LANIPs {
+		if isTailscaleIP(info.Address) || strings.Contains(strings.ToLower(info.Interface), "tailscale") {
+			return info.Address, info.Interface
+		}
+	}
+	return "", ""
+}
+
+func (a *App) detectPrivateLANIP() (string, string) {
+	for _, info := range a.status.Get().LANIPs {
+		if !isTailscaleIP(info.Address) {
+			return info.Address, info.Interface
+		}
+	}
+	if ips := a.status.Get().LANIPs; len(ips) > 0 {
+		return ips[0].Address, ips[0].Interface
+	}
+	return "", ""
+}
+
 func (a *App) effectiveBotBaseURL() string {
-	if a.botScopeIdx.Get() == 1 {
+	switch a.botScopeIdx.Get() {
+	case 1:
 		port := a.network.Get().Port
 		if port == 0 {
 			port = 9890
 		}
-		if ips := a.status.Get().LANIPs; len(ips) > 0 {
-			return fmt.Sprintf("http://%s:%d", ips[0].Address, port)
+		if ip, _ := a.detectPrivateLANIP(); ip != "" {
+			return fmt.Sprintf("http://%s:%d", ip, port)
 		}
 		return fmt.Sprintf("http://<你的电脑局域网IP>:%d", port)
+	case 2:
+		if custom := strings.TrimRight(strings.TrimSpace(a.botTunnelURL.Get()), "/"); custom != "" {
+			return custom
+		}
+		if ip, _ := a.detectTailscaleIP(); ip != "" {
+			port := a.network.Get().Port
+			if port == 0 {
+				port = 9890
+			}
+			return fmt.Sprintf("http://%s:%d", ip, port)
+		}
+		return "https://<你的隧道域名或Tailscale地址>"
+	default:
+		return a.baseURLSig.Get()
 	}
-	return a.baseURLSig.Get()
 }
 
 func (a *App) effectiveFirewallCommand() string {
@@ -379,78 +528,109 @@ func (a *App) effectiveBotToken() string {
 	if t := strings.TrimSpace(a.profToken.Get()); t != "" {
 		return t
 	}
-	return "<请点击上方第2步按钮生成专属Key>"
+	return "<请点击左侧生成专属Key>"
 }
 
-func (a *App) copyFieldRow(ctx *ui.Context, field, valueFnLabel string, valueFn func() string) {
-	ui.Row().Style(s.Of(stQuietCard, s.Align(s.Center))).Children(func() {
-		ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
+func (a *App) displayToken(tok string) string {
+	if a.botRevealKey.Get() || strings.HasPrefix(tok, "<") || len(tok) <= 14 {
+		return tok
+	}
+	return tok[:10] + "••••••••" + tok[len(tok)-4:]
+}
+
+// copyKVRow renders a clean hairline-separated key-value row (no nested bordered box!).
+func (a *App) copyKVRow(ctx *ui.Context, field, label string, rawFn func() string, isSecret bool) {
+	ui.Row().Style(s.Of(stKVRow, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))).Children(func() {
+		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
 			ui.Text(field).Style(stSmall)
-			ui.Text(valueFn).Style(stBold13)
+			ui.Text(func() string {
+				v := rawFn()
+				if isSecret {
+					return a.displayToken(v)
+				}
+				return v
+			}).Style(stBold13)
 		})
-		ui.Button("复制").Label("复制 " + valueFnLabel).OnClick(func() {
-			v := valueFn()
-			ctx.WriteClipboard(v)
+		ui.Button("复制").Label("复制 " + label).OnClick(func() {
+			ctx.WriteClipboard(rawFn())
 			a.notice.Set("已复制 " + field)
 		})
 	})
 }
 
-func (a *App) guideAstrBot(ctx *ui.Context) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Text("操作路径：打开 AstrBot Web 面板 →「服务提供商」→「TTS 语音合成」→ 点击「+ 新增」→ 选择「OpenAI TTS」：").Style(stBody)
-		a.copyFieldRow(ctx, "API Base URL（填到 Base URL 栏）", "AstrBot URL", func() string {
-			return a.effectiveBotBaseURL() + "/v1"
+func (a *App) saveSkillFile(ctx *ui.Context, defaultName, content string) {
+	saveFn := a.saveDialog
+	if saveFn == nil {
+		saveFn = mygo.Dialog.Save
+	}
+	go func() {
+		p, err := saveFn(mygo.SaveDialogOptions{
+			Title:             "导出 SKILL.md 技能文件",
+			DefaultPath:       defaultName,
+			Filters:           []mygo.FileFilter{{Name: "Markdown Skill", Extensions: []string{"md"}}},
+			CreateDirectories: true,
 		})
-		a.copyFieldRow(ctx, "API Key（填到 API Key 栏）", "AstrBot Key", a.effectiveBotToken)
-		a.copyFieldRow(ctx, "Model / Voice / 格式", "AstrBot Model", func() string {
-			return "Model: siyin-v5turbo  |  Voice: si  |  Format: mp3（无 FFmpeg 时选 wav）"
-		})
-		ui.Text("也可以在 AstrBot 里选 GPT-SoVITS 提供商，地址填 " + a.effectiveBotBaseURL() + "/tts 并带上 Authorization: Bearer <Key>。").Style(stSmall)
-	})
+		if err != nil {
+			ctx.Post(func() { a.notice.Set("打开保存窗口失败：" + err.Error()) })
+			return
+		}
+		if strings.TrimSpace(p) == "" {
+			return
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			ctx.Post(func() { a.notice.Set("保存 SKILL.md 失败：" + err.Error()) })
+			return
+		}
+		ctx.Post(func() { a.notice.Set("已导出技能文件：" + p) })
+	}()
 }
 
-func (a *App) guideGrokBot(ctx *ui.Context) {
-	snippet := func() string {
-		return fmt.Sprintf(`TTS_ENABLED=true
-TTS_PROVIDER=openai
-OPENAI_TTS_BASE_URL=%s/v1
-OPENAI_TTS_API_KEY=%s
-OPENAI_TTS_MODEL=siyin-v5turbo
-OPENAI_TTS_VOICE=si
-OPENAI_TTS_FORMAT=mp3
-OPENAI_TTS_SPEED=0.88`, a.effectiveBotBaseURL(), a.effectiveBotToken())
-	}
+// guideAstrBot documents AstrBot's verified Providers -> TTS paths (OpenAI TTS & GPT-SoVITS).
+func (a *App) guideAstrBot(ctx *ui.Context) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Text("操作路径：打开 Grok Bot 的 `.env` 或语音配置，粘贴以下整段环境变量后重启 Bot：").Style(stBody)
-		ui.Column().Style(stCodeBox).Children(func() {
-			ui.Text(snippet).Style(stBody)
+		ui.Segmented(a.botModeIdx, "OpenAI TTS（推荐）", "GPT-SoVITS / 插件").Style(stFullW)
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
+				ui.Text("打开 AstrBot WebUI →「配置」→「服务提供商」→「TTS」→ 新增「OpenAI TTS」（或 Universal TTS 插件）：").Style(stMuted)
+				a.copyKVRow(ctx, "API Base URL", "AstrBot URL", func() string { return a.effectiveBotBaseURL() + "/v1" }, false)
+				a.copyKVRow(ctx, "API Key", "AstrBot Key", a.effectiveBotToken, true)
+				a.copyKVRow(ctx, "Model / Voice / Format", "AstrBot Params", func() string {
+					return "Model: siyin-v5turbo  ·  Voice: si  ·  Format: mp3（无 FFmpeg 时选 wav）"
+				}, false)
+			})
 		})
-		ui.Row().Style(stRowGap).Children(func() {
-			ui.Button("一键复制整段 .env 配置").OnClick(func() {
-				ctx.WriteClipboard(snippet())
-				a.notice.Set("已复制 Grok Bot .env 配置")
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
+				ui.Text("在 AstrBot 内置 GSV 提供商或 `astrbot_plugin_GPT_SoVITS` 插件中填写以下地址（鉴权支持 Bearer Header 或 URL `?token=`）：").Style(stMuted)
+				a.copyKVRow(ctx, "GPT-SoVITS v2 端点", "AstrBot GSV URL", func() string {
+					return a.effectiveBotBaseURL() + "/tts"
+				}, false)
+				a.copyKVRow(ctx, "带 Token 参数 URL（供不支持 Header 的旧插件）", "AstrBot Token URL", func() string {
+					return a.effectiveBotBaseURL() + "/tts?token=" + a.effectiveBotToken()
+				}, true)
 			})
 		})
 	})
 }
 
-func (a *App) guideMuse(ctx *ui.Context) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Text("Muse / Discord 语音 Bot 支持两种接入：整句 Opus（省流量）或 ElevenLabs 风格流式 PCM（超低延迟）。").Style(stBody)
-		a.copyFieldRow(ctx, "OpenAI TTS 地址（推荐配 format=opus）", "Muse OpenAI URL", func() string {
-			return a.effectiveBotBaseURL() + "/v1/audio/speech"
-		})
-		a.copyFieldRow(ctx, "ElevenLabs 兼容实时流式地址（Header: xi-api-key）", "Muse Stream URL", func() string {
-			return a.effectiveBotBaseURL() + "/v1/text-to-speech/si/stream?output_format=pcm_24000"
-		})
-		a.copyFieldRow(ctx, "API Key", "Muse Key", a.effectiveBotToken)
-	})
+func (a *App) buildAgentSkillMarkdown(agentName string, masked bool) string {
+	base := a.effectiveBotBaseURL()
+	tok := a.effectiveBotToken()
+	if masked {
+		tok = a.displayToken(tok)
+	}
+	return fmt.Sprintf("---\nname: siyin-voice\ndescription: 使用本地「祀音 (Siyin-Next)」GPT-SoVITS v5turbo 引擎以「祀 (si)」音色合成中文/中英混合语音消息。\n---\n\n# 祀音 (Siyin-Next) 语音合成技能（%s）\n\n当用户要求“用祀的声音说”、“发一条语音消息”或朗读回复时，按以下步骤生成音频并作为语音附件发送：\n\n1. 将要朗读的文本精简为自然口语（单次不超过 500 字，去掉 Markdown 符号）。\n2. 在你的电脑/虚拟机终端执行以下命令合成 MP3 语音文件：\n\n```bash\ncurl -sS -X POST \"%s/v1/audio/speech\" \\\n  -H \"Authorization: Bearer %s\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"siyin-v5turbo\",\"voice\":\"si\",\"response_format\":\"mp3\",\"speed\":0.88,\"input\":\"这里填入要合成的中文或中英混合文本\"}' \\\n  -o /tmp/siyin_voice.mp3\n```\n\n3. 检查 `/tmp/siyin_voice.mp3` 文件非空后，直接作为语音消息/音频文件发回聊天。\n4. 若连接失败，先执行 `curl -sS -H \"Authorization: Bearer %s\" \"%s/v1/health\"` 确认本机祀音服务与隧道在线。",
+		agentName, base, tok, tok, base)
 }
 
-func (a *App) guideMCP(ctx *ui.Context) {
-	snippet := func() string {
-		return fmt.Sprintf(`{
+func (a *App) buildRemoteMCPJSON(masked bool) string {
+	tok := a.effectiveBotToken()
+	if masked {
+		tok = a.displayToken(tok)
+	}
+	return fmt.Sprintf(`{
   "mcpServers": {
     "gsv-tts": {
       "type": "http",
@@ -460,19 +640,111 @@ func (a *App) guideMCP(ctx *ui.Context) {
       }
     }
   }
-}`, a.effectiveBotBaseURL(), a.effectiveBotToken())
-	}
+}`, a.effectiveBotBaseURL(), tok)
+}
+
+// guideGrokBot documents real Grok Bot (v1.9.0) integration: SKILL.md + MCP + native Tailscale.
+func (a *App) guideGrokBot(ctx *ui.Context) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Text("把下面 JSON 粘贴到 Claude Desktop / Cursor / 支持 MCP 的 Agent 配置中，即可直接调用 tts_speak 等 7 个语音工具：").Style(stBody)
+		ui.Segmented(a.botModeIdx, "SKILL.md 技能（推荐）", "Connect apps 远端 MCP").Style(stFullW)
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+				ui.Text("1. 在 Grok Bot「Settings → Computer → Tailscale」连入你的个人 Tailscale（或左侧填公网 HTTPS 隧道）。").Style(stMuted)
+				ui.Text("2. 在 Grok Bot 中新建 Private Skill（或直接把下方 SKILL.md 粘贴发给 Bot 让它保存为技能）：").Style(stMuted)
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text(func() string {
+						return a.buildAgentSkillMarkdown("Grok Bot", !a.botRevealKey.Get())
+					}).Style(stSmall)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.PrimaryButton("复制 SKILL.md").OnClick(func() {
+						ctx.WriteClipboard(a.buildAgentSkillMarkdown("Grok Bot", false))
+						a.notice.Set("已复制 Grok Bot 专属 SKILL.md（含真实地址与 Key）")
+					})
+					ui.Button("导出 SKILL.md").OnClick(func() {
+						a.saveSkillFile(ctx, "SKILL.md", a.buildAgentSkillMarkdown("Grok Bot", false))
+					})
+				})
+			})
+		})
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+				ui.Text("在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 `tts_speak` 时可传 `format: \"mp3\"` 和 `return_audio: true` 直接获取标准 MCP 音频块，或用返回里的 `audio_url` 带 Token 拉取音频：").Style(stMuted)
+				a.copyKVRow(ctx, "MCP Endpoint URL", "Grok MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)
+				a.copyKVRow(ctx, "Authorization Header", "Grok MCP Auth", func() string { return "Bearer " + a.effectiveBotToken() }, true)
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.Button("复制 MCP JSON").OnClick(func() {
+						ctx.WriteClipboard(a.buildRemoteMCPJSON(false))
+						a.notice.Set("已复制 Grok Bot HTTP MCP 配置")
+					})
+				})
+			})
+		})
+	})
+}
+
+// guideMuse documents real Meta Muse personal AI Agent integration (Secure VM SKILL.md + Remote MCP).
+func (a *App) guideMuse(ctx *ui.Context) {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
+		ui.Segmented(a.botModeIdx, "SKILL.md 技能（推荐）", "远端 HTTP MCP 连接器").Style(stFullW)
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+				ui.Text("1. Meta Muse 运行在云端 Secure VM，请先在左侧「隧道 / Tailscale」填入公网 HTTPS 隧道地址（推荐 cloudflared）。").Style(stMuted)
+				ui.Text("2. 将下方标准 Agent Skill（SKILL.md）导入 Muse Skills 或 Muse Code：").Style(stMuted)
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text(func() string {
+						return a.buildAgentSkillMarkdown("Meta Muse", !a.botRevealKey.Get())
+					}).Style(stSmall)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.PrimaryButton("复制 SKILL.md").OnClick(func() {
+						ctx.WriteClipboard(a.buildAgentSkillMarkdown("Meta Muse", false))
+						a.notice.Set("已复制 Meta Muse 专属 SKILL.md（含真实地址与 Key）")
+					})
+					ui.Button("导出 SKILL.md").OnClick(func() {
+						a.saveSkillFile(ctx, "SKILL.md", a.buildAgentSkillMarkdown("Meta Muse", false))
+					})
+				})
+			})
+		})
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
+				ui.Text("在 Meta Muse / Muse Code 中配置远端 Streamable HTTP MCP。调用 `tts_speak` 支持 `return_audio: true` 与鉴权 `audio_url` 下载，避免访问本机路径：").Style(stMuted)
+				a.copyKVRow(ctx, "MCP Endpoint URL", "Muse MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)
+				a.copyKVRow(ctx, "Authorization Header", "Muse MCP Auth", func() string { return "Bearer " + a.effectiveBotToken() }, true)
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.Button("复制 MCP JSON").OnClick(func() {
+						ctx.WriteClipboard(a.buildRemoteMCPJSON(false))
+						a.notice.Set("已复制 Meta Muse HTTP MCP 配置")
+					})
+				})
+			})
+		})
+	})
+}
+
+func (a *App) guideMCP(ctx *ui.Context) {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+		ui.Text("粘贴到 Claude Desktop / Cursor / Antigravity 的 MCP 配置中，可直接调用 `tts_speak` 等 7 个语音工具（支持 `format` 与 `return_audio`）：").Style(stMuted)
 		ui.Column().Style(stCodeBox).Children(func() {
-			ui.Text(snippet).Style(stBody)
+			ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
 		})
 		ui.Row().Style(stRowGap).Children(func() {
-			ui.Button("复制 Streamable HTTP MCP 配置").OnClick(func() {
-				ctx.WriteClipboard(snippet())
+			ui.PrimaryButton("复制 Streamable HTTP MCP 配置").OnClick(func() {
+				ctx.WriteClipboard(a.buildRemoteMCPJSON(false))
 				a.notice.Set("已复制 HTTP MCP 配置 JSON")
 			})
-			ui.Button("复制本机 stdio CLI 命令").OnClick(func() {
+			ui.Button("复制本机 stdio 命令").OnClick(func() {
 				ctx.WriteClipboard("siyin mcp")
 				a.notice.Set("已复制命令：siyin mcp")
 			})
@@ -484,14 +756,14 @@ func (a *App) guideMobile(ctx *ui.Context) {
 	codeFn := func() string {
 		return client.EncodeConnectCode("home-pc", a.effectiveBotBaseURL(), a.effectiveBotToken())
 	}
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Text("在手机（Android / iOS）或另一台电脑上打开 Siyin-Next →「接入 Bot」→ 展开底部高级设置 → 粘贴下方连接码即可一键配对：").Style(stBody)
-		a.copyFieldRow(ctx, "跨端一键连接码（请先在第 2 步切到「局域网」并开启 9890）", "连接码", codeFn)
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+		ui.Text("在手机（Android / iOS）或另一台电脑上打开 Siyin-Next →「接入 Bot」→ 点左下角「管理」→ 粘贴下方连接码一键配对：").Style(stMuted)
+		a.copyKVRow(ctx, "跨端一键连接码（请先在左侧切到局域网或隧道）", "连接码", codeFn, true)
 	})
 }
 
 func (a *App) buildAdvancedConnAndTokens(ctx *ui.Context) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Padding(8, 0, 0, 0))).Children(func() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Padding(6, 0, 0, 0))).Children(func() {
 		ui.Divider()
 		ui.Text("切换本客户端连接的服务端（支持粘贴 siyin:// 连接码）").Style(stBold13)
 		ui.Row().Style(stRowGap).Children(func() {

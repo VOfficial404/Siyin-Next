@@ -1,34 +1,29 @@
-# Grok Bot 接入指南
+# Grok Bot 接入祀音 (Siyin-Next) 指南
 
-Grok Bot（以及所有支持自定义 OpenAI TTS Base URL 或 MCP 的对话机器人）可以通过以下两种方式接入 Siyin-Next：
+> 适用于 **Grok Bot**（官方桌面 / 云端 Bot Computer，v1.7+ 原生支持 Tailscale、Private Skills 与 MCP Apps）。
 
-## 方式一：OpenAI 兼容语音接口（推荐）
+因为 Grok Bot 运行在独立的 Bot Computer 上，**无法直接访问你 Windows 电脑的 `127.0.0.1`**。请按下面两步完成接入：
 
-先签发专属 Token：
+## 第一步：打通网络（推荐 Tailscale，其次 Cloudflare Tunnel）
 
-```bash
-siyin config create-token --name "GrokBot" --role client
-```
+- **方式 1（Grok Bot 原生 Tailscale，最安全）**：
+  1. 在你的 Windows 电脑与 Grok Bot（`Settings → Computer → Tailscale`）登录同一个个人 Tailscale 账号。
+  2. 在 Siyin-Next 的「接入 Bot」页开启局域网监听（默认端口 `9890`），并点「一键配置防火墙」。
+  3. 在「隧道 / Tailscale」档位点击「填入 Tailscale」，地址形如 `http://100.x.y.z:9890`。
+- **方式 2（Cloudflare 临时 HTTPS 隧道，零配置）**：
+  ```powershell
+  cloudflared tunnel --url http://127.0.0.1:9881
+  ```
+  将输出的 `https://xxx.trycloudflare.com` 填入 Siyin-Next 的「隧道 / Tailscale」输入框。
 
-在 Grok Bot 的环境变量或配置中填入（模板见 [tts-env.example](tts-env.example)）：
+## 第二步：二选一完成接入
 
-```env
-TTS_PROVIDER=openai
-OPENAI_TTS_BASE_URL=http://127.0.0.1:9881/v1
-OPENAI_TTS_API_KEY=siyin_cli_xxxxxxxxxxxxxxxx
-OPENAI_TTS_MODEL=siyin-v5turbo
-OPENAI_TTS_VOICE=si
-OPENAI_TTS_FORMAT=mp3
-OPENAI_TTS_SPEED=0.88
-```
+### 方案 A：导入 `SKILL.md`（推荐，直接发 MP3 语音消息）
+1. 在 Siyin-Next「接入 Bot → Grok Bot」一键签发只读专属 Key，并点击「复制 SKILL.md」或「导出 SKILL.md」。
+2. 在 Grok Bot 新建 Private Skill（或直接把内容发给 Grok Bot 让它保存为技能），即可说：“用祀的声音给我发一条语音问候”。
 
-若 Grok Bot 运行在另一台主机或 Docker 容器内，请先开启 Siyin-Next 局域网监听（`siyin serve --lan`），并将 URL 改为 `http://<宿主机IP>:9890/v1`。
-
-## 方式二：通过 Streamable HTTP MCP 让 Bot 主动调用语音工具
-
-如果 Grok Bot 支持远程 MCP Server，直接配置：
-
-- **URL**: `http://<HOST>:<PORT>/mcp`
-- **Header**: `Authorization: Bearer <siyin_cli_... Token>`
-
-即可获得 `tts_status`、`tts_list_voices`、`tts_speak`、`tts_warmup` 等只读/合成工具（管理类工具自动隔离拦截）。
+### 方案 B：Connect apps 接入远端 Streamable HTTP MCP
+1. 在 Grok Bot 的 `Connect apps` 添加自定义 MCP：
+   - URL: `<你的隧道或Tailscale地址>/mcp`
+   - Header: `Authorization: Bearer <专属只读 Key>`
+2. 调用 `tts_speak` 时可传 `format: "mp3"` 与 `return_audio: true` 直接返回标准 MCP 音频内容块，或用返回 JSON 中的 `audio_url` 带 Token 拉取音频文件。

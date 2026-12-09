@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -52,29 +51,31 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 		CanAdmin:     true,
 		GPU:          &api.GPUInfo{Name: "NVIDIA GeForce RTX 4070", UtilPct: 45, VRAMUsedMB: 2850, VRAMTotalMB: 12282, TempC: 54},
 		History:      []api.LoadPoint{{TS: 1, GPU: &g1}, {TS: 2, GPU: &g2}, {TS: 3, GPU: &g3}},
-		LANIPs:       []api.LocalIPInfo{{Interface: "WLAN", Address: "192.168.1.18"}},
+		LANIPs: []api.LocalIPInfo{
+			{Interface: "WLAN", Address: "192.168.1.18"},
+			{Interface: "Tailscale", Address: "100.88.12.34"},
+		},
 	})
 	app.waveform.Set([]float64{0.1, 0.35, 0.7, 0.9, 0.55, 0.3, 0.8, 0.6, 0.25, 0.5, 0.85, 0.4, 0.2})
 
 	snapDir := os.Getenv("SIYIN_UI_SNAPSHOT_DIR")
 
-	// 1. Desktop Light Studio (1280x840)
+	// 1. Desktop Light Studio (1280x840) — single focal visual card, zero hero clutter
 	tt := ui.NewTester(app.View, 1280, 840)
-	if !tt.HasText("熟悉的声音，即刻生成。") || !tt.HasText("开始合成") {
-		t.Fatalf("expected redesigned studio hero & CTA, got: %v", tt.Texts())
+	if !tt.HasText("合成文本") || !tt.HasText("开始合成") {
+		t.Fatalf("expected redesigned studio writer & CTA, got: %v", tt.Texts())
 	}
 	if snapDir != "" {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-studio-light.png"))
 	}
 
-	// 2. Automatic OS Dark Mode switch (simulated OS dark appearance!)
+	// 2. Automatic OS Dark Mode switch (pure neutral graphite, zero green swamp)
 	tt.SetDark(true)
 	if snapDir != "" {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-studio-dark.png"))
 	}
 
-	// 3. Step-by-step Bot Wizard tab (switch back to light for crisp inspection)
-	tt.SetDark(false)
+	// 3. Redesigned 2-column Bot Wizard (Dark mode, matching user's real screenshot context!)
 	app.network.Set(client.NetworkStatus{
 		Enabled:   true,
 		Port:      9890,
@@ -89,26 +90,59 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	if err := tt.Click("接入 Bot"); err != nil {
 		t.Fatalf("click '接入 Bot' failed: %v", err)
 	}
-	if !tt.HasText("Bot 与跨端接入向导") || !tt.HasText("一键测试 Bot 接口连通性") {
-		t.Fatalf("expected bot setup wizard, got: %v", tt.Texts())
+	if !tt.HasText("AstrBot 接入配置") || !tt.HasText("一键测试 Bot 接口连通性") {
+		t.Fatalf("expected redesigned 2-column bot wizard, got: %v", tt.Texts())
 	}
-	if err := tt.Click("Docker / 局域网其他设备"); err != nil {
+	// API key must be masked by default!
+	if tt.HasText("siyin_adm_demo1234567890") {
+		t.Fatalf("expected API key to be masked by default in Bot Wizard")
+	}
+	if err := tt.Click("局域网"); err != nil {
 		t.Fatalf("click LAN scope failed: %v", err)
 	}
-	if !tt.HasText("一键配置防火墙") || !tt.HasText("复制命令") {
-		t.Fatalf("expected firewall controls in LAN section, got: %v", tt.Texts())
-	}
-	if err := tt.Click("Grok Bot"); err != nil {
-		t.Fatalf("click Grok Bot card failed: %v", err)
-	}
-	if !tt.HasText("一键复制整段 .env 配置") {
-		t.Fatalf("expected Grok Bot .env instructions, got: %v", tt.Texts())
+	if !tt.HasText("一键配置防火墙") || !tt.HasText("手动命令") {
+		t.Fatalf("expected inline firewall controls in LAN section, got: %v", tt.Texts())
 	}
 	if snapDir != "" {
-		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-wizard.png"))
+		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-astrbot-dark.png"))
+	}
+
+	// Switch to Grok Bot (auto-suggests Tailscale / Tunnel + real SKILL.md & MCP)
+	app.botScopeIdx.Set(0)
+	if err := tt.Click("Grok Bot"); err != nil {
+		t.Fatalf("click Grok Bot tab failed: %v", err)
+	}
+	if app.botScopeIdx.Peek() != 2 {
+		t.Fatalf("expected Grok Bot to auto-select Tunnel/Tailscale scope (2), got %d", app.botScopeIdx.Peek())
+	}
+	if !tt.HasText("复制 SKILL.md") || !tt.HasText("检测到 Tailscale：100.88.12.34") {
+		t.Fatalf("expected Grok Bot SKILL.md + Tailscale detection, got: %v", tt.Texts())
+	}
+	if snapDir != "" {
+		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-grok-dark.png"))
+	}
+
+	// Switch to Meta Muse
+	if err := tt.Click("Meta Muse"); err != nil {
+		t.Fatalf("click Meta Muse tab failed: %v", err)
+	}
+	if !tt.HasText("Meta Muse 接入配置") || !tt.HasText("复制 SKILL.md") {
+		t.Fatalf("expected Meta Muse SKILL.md guide, got: %v", tt.Texts())
+	}
+
+	// Monitor page (3 stat tiles + chart + upstream)
+	if err := tt.Click("性能与上游"); err != nil {
+		t.Fatalf("click monitor tab failed: %v", err)
+	}
+	if !tt.HasText("GPU 温度") || !tt.HasText("显存占用") || !tt.HasText("GPU 计算负载") {
+		t.Fatalf("expected 3 GPU stat tiles, got: %v", tt.Texts())
+	}
+	if snapDir != "" {
+		savePNG(t, tt, filepath.Join(snapDir, "desktop-monitor-dark.png"))
 	}
 
 	// 4. Mobile narrow viewport (390x844)
+	tt.SetDark(false)
 	tt.Resize(390, 844)
 	if err := tt.Click("合成"); err != nil {
 		t.Fatalf("click mobile studio tab failed: %v", err)
@@ -167,7 +201,6 @@ func TestLocalProfileAutoSyncsDefaultToken(t *testing.T) {
 		t.Fatalf("expected persisted local token fresh_local_token, got %q", got)
 	}
 
-	// Non-local active profile must keep its own token untouched.
 	reloaded.Active = "remote"
 	if err := config.SaveClientStore(storePath, reloaded); err != nil {
 		t.Fatalf("save remote active store: %v", err)
@@ -263,9 +296,6 @@ func TestExportTaskDownloadsAndSavesViaDialog(t *testing.T) {
 	if gotOpts.DefaultPath != "早安_问候_测试.mp3" {
 		t.Fatalf("unexpected default save filename: %q", gotOpts.DefaultPath)
 	}
-	if !strings.HasSuffix(gotOpts.DefaultPath, ".mp3") {
-		t.Fatalf("expected .mp3 default path, got %q", gotOpts.DefaultPath)
-	}
 }
 
 func TestParseInstallMirrorOrProxyAndBannerRequest(t *testing.T) {
@@ -307,7 +337,11 @@ func TestParseInstallMirrorOrProxyAndBannerRequest(t *testing.T) {
 	app.status.Set(client.WorkbenchStatus{CanAdmin: true, RuntimeReady: false})
 	app.installMirrorOrProxy.Set("https://ghfast.top/")
 
+	// Slim install strip appears on Studio, NOT blocking Bot Wizard by default
 	tt := ui.NewTester(app.View, 1280, 840)
+	if !tt.HasText("一键下载引擎与模型") {
+		t.Fatalf("expected slim install strip on Studio")
+	}
 	if err := tt.Click("一键下载引擎与模型"); err != nil {
 		t.Fatalf("click install button: %v", err)
 	}
@@ -318,6 +352,15 @@ func TestParseInstallMirrorOrProxyAndBannerRequest(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for POST /api/v1/admin/runtime/install")
+	}
+
+	// Switching to Bot tab when not actively downloading should NOT block screen with install strip
+	app.status.Set(client.WorkbenchStatus{CanAdmin: true, RuntimeReady: false})
+	if err := tt.Click("接入 Bot"); err != nil {
+		t.Fatalf("click bot tab: %v", err)
+	}
+	if tt.HasText("一键下载引擎与模型") {
+		t.Fatalf("expected install strip hidden on Bot tab unless explicitly expanded")
 	}
 }
 

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -38,23 +39,33 @@ const (
 
 var contractStreamRe = regexp.MustCompile(`^/v1/text-to-speech/([A-Za-z0-9_.\-]+)/stream$`)
 
+type mcpAudioItem struct {
+	data      []byte
+	mime      string
+	filename  string
+	createdAt time.Time
+}
+
 // Server hosts the unified multi-protocol TTS gateway, workbench API, admin API,
 // and Streamable HTTP MCP endpoint.
 type Server struct {
-	mu         sync.RWMutex
-	cfg        *config.Config
-	cfgPath    string
-	auth       *auth.Authenticator
-	synth      *tts.Synthesizer
-	wb        *workbench.Service
-	mgr       *runtime.Manager
-	installer *runtime.Installer
-	mcpSrv    *mcp.Server
-	localHTTP  *http.Server
-	lanHTTP    *http.Server
-	lanLn      net.Listener
-	lanErr     string
-	logger     *log.Logger
+	mu          sync.RWMutex
+	cfg         *config.Config
+	cfgPath     string
+	auth        *auth.Authenticator
+	synth       *tts.Synthesizer
+	wb          *workbench.Service
+	mgr         *runtime.Manager
+	installer   *runtime.Installer
+	mcpSrv      *mcp.Server
+	mcpAudioMu  sync.Mutex
+	mcpAudios   map[string]mcpAudioItem
+	mcpAudioOrd []string
+	localHTTP   *http.Server
+	lanHTTP     *http.Server
+	lanLn       net.Listener
+	lanErr      string
+	logger      *log.Logger
 }
 
 // New creates a gateway Server wired to synthesizer, workbench, and runtime manager.
@@ -327,6 +338,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if path == "/mcp" {
 		// Remote non-loopback admin tokens can still be limited: local-only for admin tools!
 		s.mcpSrv.ServeHTTP(w, r, principal.CanAdmin(true))
+		return
+	}
+	if strings.HasPrefix(path, "/api/v1/mcp/audio/") && r.Method == http.MethodGet {
+		s.handleMCPAudioDownload(w, r, strings.TrimPrefix(path, "/api/v1/mcp/audio/"))
 		return
 	}
 
@@ -1624,13 +1639,21 @@ func (o *inProcessMCPOps) Speak(ctx context.Context, args map[string]any) (any, 
 	if err != nil {
 		return nil, err
 	}
+	format := strings.ToLower(strings.TrimSpace(asString(args["format"])))
+	if format == "" {
+		format = "wav"
+	}
+	if _, ok := audio.SupportedFormats[format]; !ok || format == "pcm" {
+		return nil, fmt.Errorf("unsupported format %q (allowed: wav, mp3, opus, ogg, flac, m4a)", format)
+	}
+	var rb [6]byte
+	_, _ = rand.Read(rb[:])
+	audioID := hex.EncodeToString(rb[:])
 	outPath := strings.TrimSpace(asString(args["out_path"]))
 	if outPath == "" {
 		outDir := filepath.Join(cfg.DataDir(), "mcp")
 		_ = os.MkdirAll(outDir, 0o755)
-		var rb [4]byte
-		_, _ = rand.Read(rb[:])
-		outPath = filepath.Join(outDir, fmt.Sprintf("mcp_%s_%s.wav", time.Now().Format("20060102_150405"), hex.EncodeToString(rb[:])))
+		outPath = filepath.Join(outDir, fmt.Sprintf("mcp_%s_%s.%s", time.Now().Format("20060102_150405"), audioID[:8], format))
 	}
 	if _, err := os.Stat(outPath); err == nil {
 		return nil, errors.New("output already exists; choose a new out_path")
@@ -1648,21 +1671,87 @@ func (o *inProcessMCPOps) Speak(ctx context.Context, args map[string]any) (any, 
 	if err != nil {
 		return nil, err
 	}
-	if err := audio.WriteWAVFile(outPath, 24000, pcm); err != nil {
+	encoded, mime, err := audio.TranscodePCM(ctx, pcm, 24000, format, cfg)
+	if err != nil {
 		return nil, err
 	}
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(outPath, encoded, 0o644); err != nil {
+		return nil, err
+	}
+	o.srv.putMCPAudio(audioID, encoded, mime, filepath.Base(outPath))
 	dur := float64(len(pcm)) / 2.0 / 24000.0
-	return map[string]any{
+	resMap := map[string]any{
 		"ok":           true,
 		"path":         outPath,
+		"audio_url":    "/api/v1/mcp/audio/" + audioID,
+		"format":       format,
+		"mime_type":    mime,
 		"voice":        voice,
 		"speed_factor": speed,
 		"sample_rate":  24000,
 		"duration_s":   dur,
 		"total_ms":     time.Since(start).Milliseconds(),
-		"bytes":        len(pcm),
+		"bytes":        len(encoded),
 		"postprocess":  meta,
-	}, nil
+	}
+	if ret := asBoolPtr(args["return_audio"]); ret != nil && *ret {
+		return mcp.RichResult{
+			Text:          resMap,
+			AudioBase64:   base64.StdEncoding.EncodeToString(encoded),
+			AudioMimeType: mime,
+		}, nil
+	}
+	return resMap, nil
+}
+
+func (s *Server) putMCPAudio(id string, data []byte, mime, filename string) {
+	s.mcpAudioMu.Lock()
+	defer s.mcpAudioMu.Unlock()
+	if s.mcpAudios == nil {
+		s.mcpAudios = make(map[string]mcpAudioItem)
+	}
+	now := time.Now()
+	// Prune expired entries (>15m) and enforce bounded ring size (32 items).
+	var kept []string
+	for _, k := range s.mcpAudioOrd {
+		if it, ok := s.mcpAudios[k]; ok && now.Sub(it.createdAt) <= 15*time.Minute {
+			kept = append(kept, k)
+		} else {
+			delete(s.mcpAudios, k)
+		}
+	}
+	for len(kept) >= 32 {
+		delete(s.mcpAudios, kept[0])
+		kept = kept[1:]
+	}
+	cp := append([]byte(nil), data...)
+	s.mcpAudios[id] = mcpAudioItem{data: cp, mime: mime, filename: filename, createdAt: now}
+	s.mcpAudioOrd = append(kept, id)
+}
+
+func (s *Server) handleMCPAudioDownload(w http.ResponseWriter, r *http.Request, id string) {
+	id = strings.TrimSpace(id)
+	s.mcpAudioMu.Lock()
+	it, ok := s.mcpAudios[id]
+	if ok && time.Since(it.createdAt) > 15*time.Minute {
+		delete(s.mcpAudios, id)
+		ok = false
+	}
+	s.mcpAudioMu.Unlock()
+	if !ok {
+		writeErr(w, http.StatusNotFound, "mcp audio artifact not found or expired")
+		return
+	}
+	setCORS(w)
+	w.Header().Set("Content-Type", it.mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(it.data)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, it.filename))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(it.data)
 }
 
 func (o *inProcessMCPOps) SetParams(ctx context.Context, args map[string]any) (any, error) {
