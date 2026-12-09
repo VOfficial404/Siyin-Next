@@ -17,18 +17,17 @@ var (
 
 	// Unified full-height desktop sidebar extending seamlessly to y=0 (integrated titlebar)
 	stSidebar = s.Of(
-		s.Width(216), s.Height(s.Fill), s.Padding(0, 12, 12, 12), s.Gap(4),
+		s.Width(220), s.Height(s.Fill), s.Padding(0, 12, 16, 12), s.Gap(4),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 	)
 	stLogoBox = s.Of(
-		s.Width(30), s.Height(30), s.Radius(8), s.Overflow(s.Clip),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Width(34), s.Height(34), s.Radius(9), s.Overflow(s.Clip),
 	)
 
 	// Quiet integrated top header bar (merged with OS window controls via DragWindow)
 	stTopBar = s.Of(
-		s.Width(s.Fill), s.Height(48), s.Gap(10), s.Align(s.Center),
+		s.Width(s.Fill), s.Height(52), s.Gap(10), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
 	)
 	stIconBtn = s.Of(
@@ -150,12 +149,12 @@ var (
 
 	// Quiet native navigation rows (surface step + slim accent bar instead of loud green slab)
 	stNavActive = s.Of(
-		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(8), s.Align(s.Center), s.Gap(8),
+		s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Radius(8), s.Align(s.Center), s.Gap(10),
 		s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text),
 		s.Cursor(s.CursorPointer),
 	)
 	stNavIdle = s.Of(
-		s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(8), s.Align(s.Center), s.Gap(8),
+		s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Radius(8), s.Align(s.Center), s.Gap(10),
 		s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Cursor(s.CursorPointer),

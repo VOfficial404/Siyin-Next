@@ -187,31 +187,36 @@ code, pre {
 }
 
 .sidebar {
-  width: 212px;
+  width: 220px;
   flex-shrink: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  padding: 14px 10px 12px;
-  gap: 10px;
+  padding: 0 0 16px;
+  gap: 6px;
 }
 
 .sidebar-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 8px 8px;
+  padding: 18px 16px 14px 18px;
 }
 
 .brand-logo {
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: none;
   display: block;
+  object-fit: cover;
+  flex-shrink: 0;
 }
 
 .brand-name {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -224,6 +229,7 @@ code, pre {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  padding: 0 12px;
 }
 
 .nav-item {
@@ -238,7 +244,8 @@ code, pre {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
@@ -282,6 +289,7 @@ code, pre {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 4px 12px 2px;
 }
 
 .workspace {
@@ -300,7 +308,7 @@ code, pre {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 22px;
+  padding: 0 24px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -1159,17 +1167,20 @@ code, pre {
     flex-direction: row;
     flex: 4;
     justify-content: space-around;
+    padding: 0;
   }
 
   .sidebar-footer {
     margin-top: 0;
     flex: 1;
+    padding: 0;
   }
 
   .nav-item {
     flex-direction: column;
     justify-content: center;
     gap: 3px;
+    height: auto;
     padding: 6px 4px;
     font-size: 11px;
   }

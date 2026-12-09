@@ -296,9 +296,11 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 			// Draggable top brand row with official Siyin logo.png
 			ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 				b := tb.Get()
-				h := max(b.Height, float32(48))
-				leftPad := max(float32(6), b.Left)
-				return s.Of(s.Width(s.Fill), s.Height(h), s.Padding(0, 6, 0, leftPad), s.Gap(10), s.Align(s.Center))
+				leftPad := max(float32(10), b.Left)
+				return s.Of(
+					s.Width(s.Fill), s.MinHeight(max(b.Height, float32(62))),
+					s.Padding(16, 8, 12, leftPad), s.Gap(10), s.Align(s.Center),
+				)
 			})).Children(func() {
 				if bmpLogo != nil {
 					ui.Box().Style(stLogoBox).Children(func() {
@@ -306,12 +308,12 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 					})
 				}
 				ui.Column().Style(s.Gap(1)).Children(func() {
-					ui.Text("祀音").Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
+					ui.Text("祀音").Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
 					ui.Text("Siyin-Next").Style(stSmall)
 				})
 			})
 
-			ui.Box().Style(s.Height(8))
+			ui.Box().Style(s.Height(4))
 
 			// Primary vector-icon navigation
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(2))).Children(func() {
@@ -325,7 +327,7 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 
 			// Clean bottom Settings entry (replaces awkward bottom theme pill)
 			ui.Divider()
-			ui.Box().Style(s.Of(s.Width(s.Fill), s.Padding(4, 0, 0, 0))).Children(func() {
+			ui.Box().Style(s.Of(s.Width(s.Fill), s.Padding(8, 0, 2, 0))).Children(func() {
 				a.navItem(ctx, tabSettings, "设置", svgSettings, "")
 			})
 		})
@@ -353,9 +355,9 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 func (a *App) buildTopBar(ctx *ui.Context, tb ui.Reader[ui.TitleBar]) {
 	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 		b := tb.Get()
-		h := max(b.Height, float32(48))
-		rightPad := max(float32(20), b.Right+12)
-		return s.Of(stTopBar, s.Height(h), s.Padding(0, rightPad, 0, 24))
+		h := max(b.Height, float32(52))
+		rightPad := max(float32(24), b.Right+16)
+		return s.Of(stTopBar, s.Height(h), s.Padding(0, rightPad, 0, 28))
 	})).Children(func() {
 		ui.Text(func() string {
 			switch a.tab.Get() {

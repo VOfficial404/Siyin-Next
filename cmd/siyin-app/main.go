@@ -22,7 +22,7 @@ func main() {
 			MinWidth:        360,
 			MinHeight:       620,
 			TitleBarStyle:   mygo.TitleBarHiddenInset,
-			TitleBarHeight:  48,
+			TitleBarHeight:  52,
 			BackgroundColor: "light-dark(#F6F6F4, #111214)",
 			Content:         ui.View(app.View),
 		})
