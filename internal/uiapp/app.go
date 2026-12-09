@@ -293,28 +293,29 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 	ui.Row().Style(stFullWH).Children(func() {
 		// Unified full-height sidebar extending into integrated OS titlebar (NetEase/Linear style)
 		ui.Column().Style(stSidebar).Children(func() {
-			// Inset draggable brand pill (NetEase-style compact pill well clear of top-left window edge)
+			// Borderless enlarged horizontal brand header with generous top/left inset clear of window edges
 			ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 				b := tb.Get()
-				topPad := float32(20)
-				leftPad := float32(10)
+				topPad := float32(22)
+				leftPad := float32(12)
 				if b.Left > 0 && b.Bottom > 0 {
 					topPad = max(topPad, b.Bottom+10)
 				}
 				return s.Of(
 					s.Width(s.Fill),
-					s.Padding(topPad, 10, 14, leftPad),
+					s.Padding(topPad, 12, 18, leftPad),
+					s.Gap(12),
 					s.Align(s.Center),
 				)
 			})).Children(func() {
-				ui.Row().DragWindow().Style(stBrandPill).Children(func() {
-					if bmpLogo != nil {
-						ui.Box().Style(stLogoBox).Children(func() {
-							ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
-						})
-					}
-					ui.Text("祀音").Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
-					ui.Text("Next").Style(stSmall)
+				if bmpLogo != nil {
+					ui.Box().Style(stLogoBox).Children(func() {
+						ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
+					})
+				}
+				ui.Column().Style(s.Of(s.Gap(2), s.MinWidth(0))).Children(func() {
+					ui.Text("祀音").Style(s.Of(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
+					ui.Text("Siyin-Next").Style(s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted)))
 				})
 			})
 

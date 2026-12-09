@@ -22,12 +22,7 @@ var (
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 	)
 	stLogoBox = s.Of(
-		s.Width(24), s.Height(24), s.Radius(6), s.Overflow(s.Clip),
-	)
-	stBrandPill = s.Of(
-		s.Padding(6, 12, 6, 8), s.Gap(8), s.Radius(10), s.Align(s.Center),
-		s.Background(s.Palette.Background),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Width(36), s.Height(36), s.Radius(10), s.Overflow(s.Clip),
 	)
 
 	// Quiet integrated top header bar (merged with OS window controls via DragWindow)

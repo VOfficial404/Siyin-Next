@@ -198,36 +198,40 @@ code, pre {
 }
 
 .sidebar-brand {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px 6px 8px;
-  margin: 20px 14px 12px 22px;
-  border-radius: 10px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  width: fit-content;
+  gap: 12px;
+  padding: 22px 16px 18px 24px;
+  margin: 0;
 }
 
 .brand-logo {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   border: none;
   display: block;
   object-fit: cover;
   flex-shrink: 0;
 }
 
+.brand-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .brand-name {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   line-height: 1.2;
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-muted);
+  line-height: 1.2;
 }
 
 .nav-list {
