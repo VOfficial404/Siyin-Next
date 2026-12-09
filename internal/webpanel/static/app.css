@@ -198,20 +198,21 @@ code, pre {
 }
 
 .sidebar-brand {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  text-align: center;
   gap: 8px;
-  padding: 28px 16px 16px;
-  border-bottom: 1px solid var(--border);
-  margin: 0 12px 6px;
+  padding: 6px 12px 6px 8px;
+  margin: 20px 14px 12px 22px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  width: fit-content;
 }
 
 .brand-logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
   border: none;
   display: block;
   object-fit: cover;

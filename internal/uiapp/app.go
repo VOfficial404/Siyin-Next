@@ -293,33 +293,32 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 	ui.Row().Style(stFullWH).Children(func() {
 		// Unified full-height sidebar extending into integrated OS titlebar (NetEase/Linear style)
 		ui.Column().Style(stSidebar).Children(func() {
-			// Centered draggable brand lockup with generous top breathing room (away from OS window corner)
-			ui.Column().DragWindow().Style(s.Dynamic(func() s.Attr {
+			// Inset draggable brand pill (NetEase-style compact pill well clear of top-left window edge)
+			ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 				b := tb.Get()
-				topPad := float32(28)
+				topPad := float32(20)
+				leftPad := float32(10)
 				if b.Left > 0 && b.Bottom > 0 {
-					// On macOS, clear traffic lights cleanly
-					topPad = max(topPad, b.Bottom+12)
+					topPad = max(topPad, b.Bottom+10)
 				}
 				return s.Of(
 					s.Width(s.Fill),
-					s.Padding(topPad, 12, 16, 12),
-					s.Gap(8), s.Align(s.Center),
+					s.Padding(topPad, 10, 14, leftPad),
+					s.Align(s.Center),
 				)
 			})).Children(func() {
-				if bmpLogo != nil {
-					ui.Box().Style(stLogoBox).Children(func() {
-						ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
-					})
-				}
-				ui.Column().Style(s.Of(s.Gap(2), s.Align(s.Center))).Children(func() {
-					ui.Text("祀音").Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
-					ui.Text("Siyin-Next").Style(stSmall)
+				ui.Row().DragWindow().Style(stBrandPill).Children(func() {
+					if bmpLogo != nil {
+						ui.Box().Style(stLogoBox).Children(func() {
+							ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
+						})
+					}
+					ui.Text("祀音").Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
+					ui.Text("Next").Style(stSmall)
 				})
 			})
 
-			ui.Divider()
-			ui.Box().Style(s.Height(6))
+			ui.Box().Style(s.Height(2))
 
 			// Primary vector-icon navigation
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(2))).Children(func() {
