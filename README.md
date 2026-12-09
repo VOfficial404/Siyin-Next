@@ -105,6 +105,19 @@ go build -o bin/siyin-app ./cmd/siyin-app
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 ```
 
+## 致谢
+
+衷心感谢 **[Arutoria2024/Siyin（祀音）](https://github.com/Arutoria2024/Siyin)** 原作者的长期投入与开源分享。正是原作者在《明日方舟：终末地》角色「祀 (`si`)」专用音色微调、高质量参考音频筛选、语速（`0.88`）与采样步数（`4`）韵律调校、人声呼吸音抑制与 EQ 后处理规范，以及 Windows 一体化运行库打包上的大量心血，才让「祀音」拥有如此清澈、自然且富有角色神韵的声音表现。如果你喜欢「祀」的音色，诚挚欢迎前往原仓库 **[Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)** 点一个 **⭐ Star** 支持原作者！
+
+同时向以下构筑了本项目底层基石的开源项目与社区致以诚挚谢意：
+
+- **[KakaruHayate/gsv.cpp](https://github.com/KakaruHayate/gsv.cpp)** — 高性能 C++/ggml 多后端（Vulkan / CUDA / Metal / CPU）语音推理引擎
+- **[RVC-Boss/GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)** — v5turbo 语音合成架构与文本前端（G2P）
+- **[MyGo](https://mygo.run/)** — 纯 Go 无 CGO 跨平台原生 GPU UI 框架
+- **[Lucide](https://lucide.dev)** — 清晰克制的开源线性图标集
+- **[FFmpeg](https://ffmpeg.org/)** — 高性能音频滤镜链与多格式编码管线
+- **[modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)** — 纯 Go 无 CGO 的嵌入式 SQLite 驱动
+
 <a id="disclaimer"></a>
 
 ## 声明与免责

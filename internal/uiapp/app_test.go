@@ -173,12 +173,15 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-monitor-dark.png"))
 	}
 
-	// Settings page (5 compact sections, masked profile tokens by default)
+	// Settings page (6 compact sections, masked profile tokens by default)
 	if err := tt.Click("设置"); err != nil {
 		t.Fatalf("click settings tab failed: %v", err)
 	}
 	if !tt.HasText("外观与主题") || !tt.HasText("应用版本与 GitHub 更新") || !tt.HasText("默认合成参数") || !tt.HasText("服务端连接与安全密钥") {
 		t.Fatalf("expected compact Settings sections with GitHub update card, got: %v", tt.Texts())
+	}
+	if !tt.HasText("关于与致谢") || !tt.HasText("访问原项目 Arutoria2024/Siyin") {
+		t.Fatalf("expected upstream attribution card in Settings, got: %v", tt.Texts())
 	}
 	if tt.HasText("保存仓库") {
 		t.Fatalf("expected GitHub update repo to be locked (no '保存仓库' button), got: %v", tt.Texts())
@@ -573,11 +576,21 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 		t.Fatalf("expected manual profile edit form to open after clicking toggle")
 	}
 
-	// 4. Test GitHub update actions: download, check, ignore
+	// 4. Test GitHub update actions: download, check, ignore, plus upstream attribution link
+	tt.Resize(1280, 1400)
+	if err := tt.Click("访问原项目 Arutoria2024/Siyin"); err != nil {
+		t.Fatalf("click open upstream repo button: %v", err)
+	}
+	urls := tt.OpenedURLs()
+	if len(urls) == 0 || urls[len(urls)-1] != "https://github.com/Arutoria2024/Siyin" {
+		t.Fatalf("unexpected opened upstream URLs: %v", urls)
+	}
+	tt.Resize(1280, 840)
+
 	if err := tt.Click("前往 GitHub 下载"); err != nil {
 		t.Fatalf("click open GitHub release button: %v", err)
 	}
-	urls := tt.OpenedURLs()
+	urls = tt.OpenedURLs()
 	if len(urls) == 0 || urls[len(urls)-1] != "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0" {
 		t.Fatalf("unexpected opened release URLs: %v", urls)
 	}

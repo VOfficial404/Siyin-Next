@@ -105,6 +105,19 @@ go build -o bin/siyin-app ./cmd/siyin-app
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 ```
 
+## Acknowledgements
+
+Heartfelt thanks to the original creator of **[Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)** for their dedication and generous open-source work. Siyin-Next builds directly upon the craft they poured into fine-tuning the dedicated *Arknights: Endfield* "Si" (`si`) voice model, curating reference audio, dialing in natural prosody (`0.88` speed, `4` sampling steps), authoring the vocal breath-suppression & EQ finishing specification, and packaging the all-in-one Windows runtime. If you love the "Si" voice, please visit **[Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)** and leave a **⭐ Star** to support the original author!
+
+Warm thanks as well to the open-source projects powering Siyin-Next under the hood:
+
+- **[KakaruHayate/gsv.cpp](https://github.com/KakaruHayate/gsv.cpp)** — High-performance C++/ggml multi-backend (Vulkan / CUDA / Metal / CPU) inference engine
+- **[RVC-Boss/GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)** — v5turbo synthesis architecture and multilingual G2P text frontend
+- **[MyGo](https://mygo.run/)** — Pure-Go, zero-CGO cross-platform native GPU UI framework
+- **[Lucide](https://lucide.dev)** — Clean open-source line icon set
+- **[FFmpeg](https://ffmpeg.org/)** — Audio filter chain and multi-format transcoding pipeline
+- **[modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)** — Pure-Go, zero-CGO embedded SQLite driver
+
 ## Notes & Disclaimer
 
 - **Unofficial derivative**: Not affiliated with or endorsed by `Arutoria2024/Siyin`, `gsv.cpp`, `GPT-SoVITS`, `MyGo`, or any Bot platform. Report derivative client/gateway issues here rather than upstream.

@@ -159,6 +159,9 @@ func TestOfflineZeroCDNAndUIAnchors(t *testing.T) {
 		`id="upd-repo-readonly"`,
 		"固定官方源",
 		"docker compose pull",
+		"关于与致谢",
+		"https://github.com/Arutoria2024/Siyin",
+		"访问原项目 Arutoria2024/Siyin",
 	}
 	for _, anchor := range htmlAnchors {
 		if !strings.Contains(html, anchor) {

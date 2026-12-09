@@ -16,7 +16,7 @@ import (
 
 // buildSettings consolidates global preferences into compact, breathable sections:
 // 1. 外观与主题  2. 应用版本与 GitHub 更新  3. 引擎、模型与上游同步
-// 4. 默认合成参数  5. 服务端连接与安全密钥
+// 4. 默认合成参数  5. 服务端连接与安全密钥  6. 关于与致谢
 func (a *App) buildSettings(ctx *ui.Context) {
 	ui.Column().Style(stSettingsCol).Children(func() {
 		// ================================================================
@@ -336,6 +336,27 @@ func (a *App) buildSettings(ctx *ui.Context) {
 					})
 				})
 			})
+		})
+
+		// ================================================================
+		// 6. About & Upstream Attribution
+		// ================================================================
+		ui.Column().Style(stSettingsPanel).Children(func() {
+			ui.Row().Style(stRow12).Children(func() {
+				ui.Text("关于与致谢").Style(s.Of(stH2, s.Grow(1)))
+				ui.Button("访问原项目 Arutoria2024/Siyin").OnClick(func() {
+					const upstreamURL = "https://github.com/Arutoria2024/Siyin"
+					ctx.OpenURLThen(upstreamURL, func(err error) {
+						if err != nil {
+							ctx.WriteClipboard(upstreamURL)
+							a.notice.Set("已复制原项目链接（请粘贴到浏览器打开）：" + upstreamURL)
+							return
+						}
+						a.notice.Set("已在浏览器中打开原项目：" + upstreamURL)
+					})
+				})
+			})
+			ui.Text("本项目为 Arutoria2024/Siyin 的非官方客户端与网关二改版。特别致谢原作者在「祀 (si)」音色微调、参考音频筛选与后处理调优上的付出，以及 gsv.cpp、GPT-SoVITS 与 MyGo 开源社区。").Style(stSmall)
 		})
 	})
 }

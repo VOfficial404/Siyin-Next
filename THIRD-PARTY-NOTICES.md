@@ -1,5 +1,7 @@
 # 第三方组件、上游出处与素材归属（Third-Party Notices）
 
+> **致谢（Acknowledgements）**：由衷感谢 **[Arutoria2024/Siyin（祀音）](https://github.com/Arutoria2024/Siyin)** 原作者在「祀 (`si`)」专用音色微调、参考音频筛选、语速与韵律调校、人声呼吸抑制/EQ 后处理规范以及 Windows 一体化运行库打包上的倾力投入——如果您喜欢「祀」的音色，欢迎前往原仓库点一个 **⭐ Star** 支持原作者！同时诚挚致谢 **[gsv.cpp](https://github.com/KakaruHayate/gsv.cpp)**、**[GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)**、**[MyGo](https://mygo.run/)**、**[Lucide](https://lucide.dev)**、**[FFmpeg](https://ffmpeg.org/)** 与 **[modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite)** 等开源项目为本生态奠定的坚实基础。
+
 本项目 **Siyin-Next** 仅为基于开源项目 **[Arutoria2024/Siyin（祀音）](https://github.com/Arutoria2024/Siyin)**（MIT License）的**非官方社区二次修改与衍生扩展项目**，严格聚焦于修改与扩展**跨平台客户端（Go + MyGo Native UI）、内嵌 Web 控制台、单文件 CLI、多协议 Bot/MCP 网关以及服务器/云端部署脚本**。
 
 本仓库**不包含、不修改，也不主张**任何上游音色模型权重（`si` /「祀」）、参考音频、`gsv.cpp` 推理引擎或 `GPT-SoVITS` 的版权；上述核心推理组件与模型/素材的全部权利均归各自原作者所有。
@@ -12,6 +14,7 @@
 |---|---|---|---|
 | **Siyin（祀音）原仓库** | 架构蓝本、默认音色参数、`sidecar/`、`assets/`、`docs/人声呼吸抑制与EQ处理规范.md` | MIT | [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin) |
 | **MyGo** | Go 模块依赖 `github.com/egoist/mygo` | MIT | [egoist/mygo](https://github.com/egoist/mygo) / [mygo.run](https://mygo.run/) |
+| **Lucide** | 原生界面线性 SVG 图标集（`internal/uiapp/icons.go`） | ISC | [lucide.dev](https://lucide.dev) |
 | **GPT-SoVITS 文本前端（G2P）** | `sidecar/frontend/GPT_SoVITS/text/` | MIT | [RVC-Boss/GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) |
 | **modernc.org/sqlite** | Go 模块依赖（纯 Go 无 CGO SQLite） | BSD-3-Clause | [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) |
 | **FFmpeg（ffmpeg / ffprobe）** | 外部运行时依赖（**未随源码提供**） | GPL v3 / LGPL | [ffmpeg.org](https://ffmpeg.org/) |
