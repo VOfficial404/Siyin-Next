@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Arutoria2024/Siyin-Next/internal/api"
 )
 
 func TestConnectCodeRoundTripAndInvalidInputs(t *testing.T) {
@@ -257,5 +259,64 @@ func TestTestBotConnection(t *testing.T) {
 	ok, msg = TestBotConnection(context.Background(), ts.URL, validToken)
 	if ok || msg == "" {
 		t.Fatalf("expected failure for closed server, got ok=%v msg=%q", ok, msg)
+	}
+}
+
+func TestClientUpdateMethods(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer adm" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/update":
+			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
+				CurrentVersion: "v0.1.0",
+				LatestVersion:  "v0.2.0",
+				HasUpdate:      true,
+				Repo:           "Arutoria2024/Siyin-Next",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/check":
+			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
+				CurrentVersion: "v0.1.0",
+				LatestVersion:  "v0.3.0",
+				HasUpdate:      true,
+				Repo:           "Arutoria2024/Siyin-Next",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/config":
+			var req api.UpdateConfigRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			ign := ""
+			if req.IgnoredVersion != nil {
+				ign = *req.IgnoredVersion
+			}
+			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
+				CurrentVersion: "v0.1.0",
+				LatestVersion:  "v0.3.0",
+				HasUpdate:      true,
+				Ignored:        ign == "v0.3.0",
+				IgnoredVersion: ign,
+				Repo:           "Arutoria2024/Siyin-Next",
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	c := New(ts.URL, "adm")
+	st, err := c.GetAppUpdate(context.Background())
+	if err != nil || !st.HasUpdate || st.LatestVersion != "v0.2.0" {
+		t.Fatalf("GetAppUpdate failed: %+v err=%v", st, err)
+	}
+	st2, err := c.CheckAppUpdate(context.Background())
+	if err != nil || st2.LatestVersion != "v0.3.0" {
+		t.Fatalf("CheckAppUpdate failed: %+v err=%v", st2, err)
+	}
+	ign := "v0.3.0"
+	st3, err := c.SetUpdateConfig(context.Background(), api.UpdateConfigRequest{IgnoredVersion: &ign})
+	if err != nil || !st3.Ignored || st3.IgnoredVersion != "v0.3.0" {
+		t.Fatalf("SetUpdateConfig failed: %+v err=%v", st3, err)
 	}
 }

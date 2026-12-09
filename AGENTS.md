@@ -17,21 +17,25 @@
 
 | 路径 | 职责 | 依赖约束 |
 |---|---|---|
-| `internal/api/` | 共享零依赖 DTO（Task / GPU / Upstream） | **严禁**引入第三方依赖或 SQLite |
-| `internal/config/` | 配置加载、旧版迁移、`@APP_ROOT@` 展开、OS AppData / `portable.flag` / `sidecar/` 路径解析、动态扫描上游 `models/voices/*/manifest.json`、客户端 Profile 存储与 `EnsureLocalToken` | 纯 Go 标准库 |
+| `internal/version/` | 构建版本元数据（`Version`/`Commit`/`BuildTime`/`DefaultRepo`）与 `CompareSemver` | 纯 Go 标准库（WASM 安全） |
+| `internal/api/` | 共享零依赖 DTO（Task / GPU / Upstream / `AppUpdateStatus` / `UpdateConfigRequest`） | **严禁**引入第三方依赖或 SQLite |
+| `internal/config/` | 配置加载、旧版迁移、`@APP_ROOT@` 展开、OS AppData / `portable.flag` / `sidecar/` 路径解析、`NetworkConfig.AllowRemoteAdmin`、`UpdateConfig`、动态扫描上游 `models/voices/*/manifest.json`、客户端 Profile 存储与 `EnsureLocalToken` | 纯 Go 标准库 |
 | `internal/auth/` | 角色分级（`admin` / `client`）多 Token 鉴权、吊销、可信反代 `X-Forwarded-For`、限流与防爆破 | 纯 Go 标准库 |
 | `internal/audio/` | WAV 读写、63-tap Blackman-sinc 抗混叠重采样（48k→24k）、FFmpeg 后处理与多格式转码、音频标准化导入 | 仅 `internal/config` |
 | `internal/tts/` | 中英不断词 `Segmenter`、`gsv.cpp` 客户端、流水线并发流式合成、跨进程 GPU 推理互斥锁 | 桌面/服务端 |
 | `internal/runtime/` | 跨平台托管 `text_sidecar` → `gsv_server` → 加载音色、按所有权安全停进程、分卷安装器（含镜像前缀/代理与 SHA-256 校验）、Windows 局域网防火墙规则管理、`nvidia-smi` 遥测与 `doctor` | 仅桌面/服务端 |
 | `internal/workbench/` | 纯 Go SQLite（`modernc.org/sqlite`）作品库、断点续合、温控滞回（80°C/75°C）、非阻塞导出、波形与音频导入 | 仅桌面/服务端 |
 | `internal/mcp/` | 零依赖 JSON-RPC 2.0 MCP（7 工具，stdio + Streamable HTTP 双模） | 服务端 |
-| `internal/gateway/` | 多协议 HTTP 网关（OpenAI TTS / GPT-SoVITS v2 / 原生流式 / 工作台 / 管理接口含防火墙与安装选项 / `/mcp`）+ 可选局域网与 TLS | 服务端 |
+| `internal/update/` | 非阻塞 GitHub Release 更新检测器（12h 缓存 TTL、仓库格式校验、代理兼容、离线/404 优雅降级） | 服务端 / CLI |
+| `internal/webpanel/` | 零外部 CDN 依赖内嵌 Server Web Control Panel（`//go:embed static/*`，挂载于 `/web/`） | 服务端（仅标准库） |
+| `internal/gateway/` | 多协议 HTTP 网关（OpenAI TTS / GPT-SoVITS v2 / 原生流式 / 工作台 / 内嵌 `/web/` 控制台 / `/api/v1/update` 与管理接口 / `/mcp`）+ `--allow-remote-admin`、可选局域网与 TLS | 服务端 |
 | `internal/upstream/` | 上游 `Arutoria2024/Siyin` 更新检测（GitHub API）与安全路径同步 | 服务端 / CLI |
-| `internal/client/` | 强类型 HTTP/流式客户端、`LivePCMDecoder`、`siyin://` 连接码编解码、防火墙与镜像安装客户端方法 | **严禁**导入 `workbench`/`runtime`/`gateway`/`sqlite` |
-| `internal/uiapp/` | MyGo v1.0 纯 Go Native UI（Signal 响应式、桌面 1280×840 / 移动自适应、平台 CJK 字体、GPU 图表、波形条、流式播放、导出保存对话框、镜像输入与防火墙一键配置） | **严禁**导入 `workbench`/`runtime`/`gateway`/`sqlite` |
-| `cmd/siyin/` | 单二进制跨平台 CLI（`serve / setup / speak / mcp / tasks / status / doctor / sync / config`） | 桌面/服务器 |
+| `internal/client/` | 强类型 HTTP/流式客户端、`LivePCMDecoder`、`siyin://` 连接码编解码、防火墙/镜像安装与更新检查客户端方法 | **严禁**导入 `workbench`/`runtime`/`gateway`/`sqlite` |
+| `internal/uiapp/` | MyGo v1.0 纯 Go Native UI（Signal 响应式、桌面 1280×840 / 移动自适应、平台 CJK 字体、GPU 图表、波形条、流式播放、导出保存对话框、顶栏更新轻提醒与设置页更新卡片、已保存服务端脱敏行、镜像输入与防火墙一键配置） | **严禁**导入 `workbench`/`runtime`/`gateway`/`sqlite` |
+| `cmd/siyin/` | 单二进制跨平台 CLI（`serve` 含 `--allow-remote-admin` / `setup` / `speak` / `mcp` / `tasks` / `status` / `doctor` / `sync` / `update` / `config`） | 桌面/服务器 |
 | `cmd/siyin-app/` | MyGo 跨五端客户端入口（`host_desktop.go` 内嵌本地服务+托盘+AppData/便携模式+Windows 单实例互斥锁；`host_remote.go` 纯客户端供 `js/android/ios`） | 五端 + WASM |
-| `scripts/` | `gen_winres.go`（纯 Go `.syso` 图标生成器）、`build-windows.ps1`（Windows `-H=windowsgui` 图标打包）、`setup-unix.sh`（macOS/Linux 环境检查与模型下载辅助） | 构建与运维脚本 |
+| `scripts/` | `gen_ico_from_logo.go`（纯 Go 从 `assets/logo.png` 生成 7 尺寸高可见度 `.ico`）、`gen_winres.go`（纯 Go `.syso` 图标生成器）、`build-windows.ps1`（Windows `-H=windowsgui` 图标打包，支持 `-RegenIcon`）、`setup-unix.sh`（macOS/Linux 环境检查与模型下载辅助） | 构建与运维脚本 |
+| `Dockerfile` / `docker/` / `docker-compose*.yml` | 多阶段 Linux 服务端容器构建、入口脚本、标准与 NVIDIA GPU Compose 编排（详阅 `docs/docker-server.md`） | 服务器容器部署 |
 
 ---
 
@@ -40,11 +44,12 @@
 修改任何代码时，必须满足以下全部约束：
 
 1. **移动端 / WASM 零 SQLite 隔离**：
-   - `internal/api`、`internal/client`、`internal/uiapp` 与 `cmd/siyin-app/host_remote.go` **绝对禁止**直接或间接引入 `modernc.org/sqlite`、`internal/workbench`、`internal/runtime` 或 `internal/gateway`。
+   - `internal/version`、`internal/api`、`internal/client`、`internal/uiapp` 与 `cmd/siyin-app/host_remote.go` **绝对禁止**直接或间接引入 `modernc.org/sqlite`、`internal/workbench`、`internal/runtime`、`internal/gateway` 或 `internal/webpanel`。
    - 任何跨客户端/服务端复用的结构体必须放在 `internal/api/types.go`。
 2. **安全与权限边界**：
    - 网关默认监听 `127.0.0.1`；严禁在无有效 Token 时监听非回环地址。
-   - 所有 `/api/v1/admin/*`（启停服务、修改参数/参考音频、网络设置、签发/吊销 Token、上游同步）及管理类 MCP 工具（`tts_set_params` / `tts_set_reference` / `tts_switch_voice`）**必须**校验 `principal.CanAdmin(true)`（要求 `admin` 角色且直连回环地址）。
+   - 所有 `/api/v1/admin/*`（启停服务、修改参数/参考音频、网络设置、签发/吊销 Token、更新配置、上游同步）及管理类 MCP 工具（`tts_set_params` / `tts_set_reference` / `tts_switch_voice`）**必须**校验 `principal.CanAdmin(!cfg.Network.AllowRemoteAdmin)`——默认 `AllowRemoteAdmin=false` 时强制要求 `admin` 角色且直连回环地址；仅当无头服务器/Docker 显式开启 `--allow-remote-admin`（`SIYIN_ALLOW_REMOTE_ADMIN=1`）时允许凭有效 `admin` Token 远程管理。
+   - 内嵌 Web 控制台（`/web/`）仅下发静态前端资源不设 HTTP 鉴权，所有控制与数据 API 调用必须携带 Bearer Token；浏览器 `GET /`（`Accept: text/html`）重定向至 `/web/`，默认/JSON 客户端保持 JSON 服务发现不变。
    - `X-Forwarded-For` **仅**在直连对端命中 `network.trusted_proxies` 时采信，防止伪造 IP 绕过限流。
    - 停止本地进程时只终止由本实例托管的进程，**禁止**按 `python.exe` / `gsv_server.exe` 进程名全局查杀。
    - 严禁在日志、提交记录、测试快照或 PR 正文中输出真实 API Token。
@@ -97,9 +102,9 @@
 
 ### SOP D：发版与多平台构建
 
-1. 确认 `go.mod` 模块路径、版本号（`cmd/siyin/main.go` 的 `version` 与 `mygo.config.ts` 的 `version`）一致。
+1. 确认 `go.mod` 模块路径、版本号（`internal/version/version.go` 的 `Version` 与 `mygo.config.ts` 的 `version`）一致；CI（`.github/workflows/release.yml`）与 `Dockerfile` 通过 `-ldflags` 注入 `internal/version.{Version,Commit,BuildTime}`。
 2. 检查 `git status` 确保无模型、真实配置（`siyin.json` / `profiles.json`）、Token、临时音频、生成 `.syso` 或二进制残留。
-3. 跑完第 4 节强制验收门禁与 7 目标交叉编译；Windows GUI 带图标发布包使用 `scripts/build-windows.ps1`（或 `go run ./scripts/gen_winres.go` + `-ldflags="-s -w -H=windowsgui"`）；推送 `v*` 标签自动触发 `.github/workflows/release.yml` 产出全平台二进制与 `SHA256SUMS.txt`；移动端 `.apk`/`.ipa` 使用 `mygo build -platform <target>`。
+3. 跑完第 4 节强制验收门禁与 7 目标交叉编译；Windows GUI 带高可见度多尺寸图标发布包使用 `scripts/build-windows.ps1`（修改 Logo 后可加 `-RegenIcon` 调用 `scripts/gen_ico_from_logo.go`，内部由 `scripts/gen_winres.go` 生成 `.syso` 并以 `-ldflags="-s -w -H=windowsgui"` 打包）；推送 `v*` 标签自动触发 `.github/workflows/release.yml` 产出全平台二进制与 `SHA256SUMS.txt`；服务器容器通过 `docker compose` / `docker-compose.gpu.yml` 构建发布（见 `docs/docker-server.md`）；移动端 `.apk`/`.ipa` 使用 `mygo build -platform <target>`。
 
 ---
 
@@ -111,7 +116,7 @@
 # 1. 静态检查
 go vet ./...
 
-# 2. 全量单元测试（含抗混叠重采样、RBAC 越权回归、多协议网关、上游同步、MyGo 无头 UI 测试）
+# 2. 全量单元测试（含抗混叠重采样、RBAC 越权回归、多协议网关、Web 控制台、更新检测、上游同步、MyGo 无头 UI 测试）
 go test -count=1 ./...
 
 # 3. 桌面与移动端/WASM 跨平台零 CGO 编译验证（尤其 js/wasm 用于防 SQLite 依赖泄漏！）

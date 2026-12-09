@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="auto">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>祀音 Siyin-Next · 服务端控制台</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <!-- Auth Login Screen -->
+  <main id="login-view" class="login-shell" hidden>
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="logo.png" alt="祀音 Logo" class="login-logo" width="48" height="48" />
+        <div>
+          <h1 class="login-title">祀音 Siyin-Next</h1>
+          <p class="login-subtitle">服务端 Web 控制台 · 离线可用</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="login-form" autocomplete="off">
+        <label class="field-label" for="login-token">访问令牌 (Admin / Client Token)</label>
+        <div class="input-row">
+          <input
+            id="login-token"
+            type="password"
+            class="input"
+            placeholder="粘贴 siyin_adm_... 或 siyin_cli_..."
+            required
+            spellcheck="false"
+          />
+          <button type="button" id="login-toggle-vis" class="btn btn-ghost" aria-label="显示或隐藏令牌">显示</button>
+        </div>
+        <p id="login-error" class="form-error" hidden></p>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">验证并进入控制台</button>
+      </form>
+
+      <div class="login-hint">
+        <span>提示：</span>
+        使用 <code>siyin_adm_...</code> 管理员令牌可启停引擎、同步上游并管理密钥；使用 <code>siyin_cli_...</code> 可试听、合成与管理作品队列。
+      </div>
+    </div>
+  </main>
+
+  <!-- Authenticated App Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <!-- Sidebar -->
+    <aside class="sidebar" aria-label="主导航">
+      <div class="sidebar-brand">
+        <img src="logo.png" alt="祀音" class="brand-logo" width="32" height="32" />
+        <div class="brand-meta">
+          <div class="brand-name">祀音</div>
+          <div class="brand-sub">Siyin-Next</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" role="tablist" aria-label="功能页签">
+        <button type="button" class="nav-item is-active" data-tab="studio" role="tab" aria-selected="true">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M10 3a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.4M7.2 17.4h5.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span>语音合成</span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="library" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="3" y="4" width="14" height="12" rx="2.2" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M7 8h6M7 11.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span>作品库</span>
+          <span id="nav-tasks-badge" class="nav-badge" hidden>0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="bot" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <rect x="3.5" y="5.5" width="13" height="10" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M10 2.6v2.9M7.5 10.2h.01M12.5 10.2h.01M7.8 13h4.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span>接入 Bot</span>
+        </button>
+
+        <button type="button" class="nav-item" data-tab="monitor" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M2.8 11.2h3l1.9-5 2.7 7.6 1.8-4.2h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>性能监控</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="hairline"></div>
+        <button type="button" class="nav-item" data-tab="settings" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span>设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <img src="logo.png" alt="祀音" class="mob-logo" width="26" height="26" />
+          <h2 id="page-title" class="page-title">语音合成</h2>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" id="topbar-update-pill" class="pill pill-accent" hidden>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 12.5V3.5M8 3.5 4.6 6.9M8 3.5l3.4 3.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="topbar-update-text">新版本</span>
+          </button>
+
+          <button type="button" id="topbar-status-pill" class="pill pill-surface" title="查看性能监控与引擎状态">
+            <span id="status-dot" class="status-dot dot-warn"></span>
+            <span id="status-label">连接中…</span>
+          </button>
+
+          <button type="button" id="topbar-theme-btn" class="icon-btn" title="切换主题（跟随系统 / 浅色 / 深色）" aria-label="切换外观主题"></button>
+
+          <span id="role-badge" class="role-badge">只读客户端</span>
+
+          <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">退出</button>
+        </div>
+      </header>
+
+      <!-- Toast / Notice Bar -->
+      <div id="notice-bar" class="notice-bar" hidden>
+        <span id="notice-text"></span>
+        <button type="button" id="notice-close" class="btn btn-ghost btn-xs">关闭</button>
+      </div>
+
+      <!-- Tab Panels Container -->
+      <div class="content-scroll">
+        <!-- TAB 1: STUDIO -->
+        <section id="tab-studio" class="tab-panel">
+          <div class="studio-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <h3 class="panel-title">合成文本</h3>
+                <div class="btn-group">
+                  <label class="btn btn-ghost btn-sm file-trigger">
+                    导入 TXT
+                    <input type="file" id="studio-import-txt" accept=".txt,text/plain" hidden />
+                  </label>
+                  <button type="button" id="studio-clear" class="btn btn-ghost btn-sm">清空</button>
+                </div>
+              </div>
+
+              <input
+                id="studio-title"
+                type="text"
+                class="input"
+                placeholder="作品标题（可选，留空自动按首句命名）"
+              />
+
+              <textarea
+                id="studio-text"
+                class="textarea"
+                rows="11"
+                placeholder="在这里输入或粘贴需要合成的文字… 支持中文、英文及中英混合，长文将自动分段流式合成。"
+              ></textarea>
+
+              <div class="samples-row">
+                <span class="muted-sm">示例：</span>
+                <button type="button" class="chip" data-sample="你好，我是祀，欢迎来到服务端语音工作台。">中文问候</button>
+                <button type="button" class="chip" data-sample="Hello，今天的语音引擎状态很稳定，随时可以开始合成。">中英混合</button>
+                <button type="button" class="chip" data-sample="嗯？你今天回来得比平时晚了一点呢……快坐下休息一会儿吧。">角色扮演台词</button>
+              </div>
+
+              <div class="hairline"></div>
+
+              <div class="studio-actions">
+                <span id="studio-counter" class="muted-sm tabular">0 字 · 预计 0.0 秒 · Ctrl+Enter 试听</span>
+                <div class="btn-group">
+                  <button type="button" id="studio-preview-btn" class="btn">实时试听</button>
+                  <button type="button" id="studio-submit-btn" class="btn btn-primary">加入队列合成</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel inspector-panel">
+              <div class="voice-hero">
+                <img src="logo.png" alt="祀" class="voice-avatar" width="40" height="40" />
+                <div>
+                  <div id="studio-voice-heading" class="voice-title">祀 · si</div>
+                  <div class="muted-sm">GPT-SoVITS v5turbo · 默认 0.88x</div>
+                </div>
+              </div>
+
+              <div class="hairline"></div>
+
+              <div class="control-block">
+                <label class="control-label" for="studio-voice">音色选择</label>
+                <select id="studio-voice" class="select"></select>
+              </div>
+
+              <div class="control-block">
+                <div class="control-row">
+                  <label class="control-label" for="studio-speed">语速</label>
+                  <div class="btn-group">
+                    <span id="studio-speed-val" class="accent-val tabular">0.88x</span>
+                    <button type="button" id="studio-speed-reset" class="btn btn-ghost btn-xs">推荐</button>
+                  </div>
+                </div>
+                <input id="studio-speed" type="range" min="0.60" max="1.20" step="0.02" value="0.88" class="slider" />
+              </div>
+
+              <div class="control-block">
+                <span class="control-label">正文语言</span>
+                <div class="segmented" id="studio-lang-seg">
+                  <button type="button" data-val="auto" class="seg-btn is-active">混合</button>
+                  <button type="button" data-val="zh" class="seg-btn">中文</button>
+                  <button type="button" data-val="en" class="seg-btn">英文</button>
+                  <button type="button" data-val="ja" class="seg-btn">日</button>
+                  <button type="button" data-val="ko" class="seg-btn">韩</button>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <span class="control-label">采样率</span>
+                <div class="segmented" id="studio-sr-seg">
+                  <button type="button" data-val="24000" class="seg-btn is-active">24 kHz</button>
+                  <button type="button" data-val="48000" class="seg-btn">48 kHz</button>
+                </div>
+              </div>
+
+              <div class="hairline"></div>
+
+              <label class="checkbox-row">
+                <input id="studio-postprocess" type="checkbox" checked />
+                <span>呼吸音抑制与 EQ 后处理</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: LIBRARY -->
+        <section id="tab-library" class="tab-panel" hidden>
+          <div class="toolbar-row">
+            <div class="toolbar-left">
+              <span class="muted-sm">导出格式</span>
+              <div class="segmented segmented-compact" id="library-format-seg">
+                <button type="button" data-val="wav" class="seg-btn">WAV</button>
+                <button type="button" data-val="mp3" class="seg-btn is-active">MP3</button>
+                <button type="button" data-val="opus" class="seg-btn">Opus</button>
+                <button type="button" data-val="flac" class="seg-btn">FLAC</button>
+                <button type="button" data-val="m4a" class="seg-btn">M4A</button>
+                <button type="button" data-val="pcm" class="seg-btn">PCM</button>
+              </div>
+            </div>
+            <div class="btn-group">
+              <button type="button" id="library-pause-btn" class="btn btn-sm">暂停队列</button>
+              <button type="button" id="library-refresh-btn" class="btn btn-ghost btn-sm">刷新</button>
+            </div>
+          </div>
+
+          <div id="library-hot-banner" class="alert-warn" hidden>
+            GPU 温度 ≥ 80°C，合成队列已自动温控暂停，降至 75°C 后将自动恢复。
+          </div>
+
+          <div id="library-list" class="task-list"></div>
+        </section>
+
+        <!-- TAB 3: BOT & RP WIZARD -->
+        <section id="tab-bot" class="tab-panel" hidden>
+          <div class="toolbar-row">
+            <div class="pill-tabs" id="bot-target-tabs">
+              <button type="button" data-target="astrbot" class="pill-tab is-active">AstrBot</button>
+              <button type="button" data-target="grok" class="pill-tab">Grok Bot</button>
+              <button type="button" data-target="muse" class="pill-tab">Meta Muse</button>
+              <button type="button" data-target="mcp" class="pill-tab">Claude / Cursor</button>
+              <button type="button" data-target="mobile" class="pill-tab">手机 / 远程设备</button>
+            </div>
+
+            <div class="segmented segmented-compact" id="bot-usecase-seg">
+              <button type="button" data-val="everyday" class="seg-btn is-active">日常助手</button>
+              <button type="button" data-val="roleplay" class="seg-btn">角色扮演 (RP)</button>
+            </div>
+          </div>
+
+          <div class="bot-grid">
+            <!-- Left: Scope & Key -->
+            <div class="panel">
+              <div class="control-block">
+                <h3 class="panel-title">运行位置与网络</h3>
+                <div class="segmented" id="bot-scope-seg">
+                  <button type="button" data-val="current" class="seg-btn is-active">当前服务地址</button>
+                  <button type="button" data-val="lan" class="seg-btn">局域网</button>
+                  <button type="button" data-val="tunnel" class="seg-btn">远程隧道</button>
+                </div>
+
+                <div id="bot-scope-current" class="scope-box">
+                  <p class="muted-sm">直接使用当前控制台访问地址：<code id="bot-current-origin"></code></p>
+                </div>
+
+                <div id="bot-scope-lan" class="scope-box" hidden>
+                  <div class="kv-inline">
+                    <span id="bot-lan-status" class="muted-sm">检测中…</span>
+                    <div id="bot-lan-admin-controls" class="btn-group" hidden>
+                      <input id="bot-lan-port" type="number" class="input input-sm" value="9890" min="1024" max="65535" style="width:76px" />
+                      <button type="button" id="bot-lan-toggle" class="btn btn-sm">开启局域网</button>
+                    </div>
+                  </div>
+                  <p id="bot-lan-ip-info" class="muted-sm"></p>
+                </div>
+
+                <div id="bot-scope-tunnel" class="scope-box" hidden>
+                  <p class="muted-sm">云端 Bot（Grok Bot / Meta Muse）无法直连私有地址，请填写公网 HTTPS 隧道或 Tailscale 地址：</p>
+                  <input id="bot-tunnel-url" type="url" class="input" placeholder="如 https://tts.example.com 或 http://100.x.y.z:9890" />
+                  <div id="bot-tailscale-row" class="kv-inline" hidden>
+                    <span id="bot-tailscale-label" class="text-success muted-sm"></span>
+                    <button type="button" id="bot-tailscale-fill" class="btn btn-sm">填入 Tailscale</button>
+                  </div>
+                  <div class="code-mini">
+                    <div class="muted-xs">零配置穿透命令：</div>
+                    <code id="bot-tunnel-cf-cmd"></code>
+                    <div class="btn-group" style="margin-top:6px">
+                      <button type="button" id="bot-copy-cf" class="btn btn-ghost btn-xs">复制 cloudflared</button>
+                      <button type="button" id="bot-copy-ts" class="btn btn-ghost btn-xs">复制 tailscale funnel</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hairline"></div>
+
+              <div class="control-block">
+                <div class="panel-head">
+                  <h3 class="panel-title">专属调用 Key</h3>
+                  <div class="btn-group">
+                    <button type="button" id="bot-reveal-key" class="btn btn-ghost btn-xs">显示明文</button>
+                    <button type="button" id="bot-copy-key" class="btn btn-ghost btn-xs">复制</button>
+                  </div>
+                </div>
+                <div id="bot-key-preview" class="code-line tabular"></div>
+                <button type="button" id="bot-mint-key" class="btn btn-primary btn-block" hidden>生成专属只读 Client Key</button>
+                <p id="bot-readonly-hint" class="muted-sm" hidden>当前为只读客户端会话，右侧模板自动复用当前登录 Token。</p>
+              </div>
+
+              <div class="hairline"></div>
+
+              <div class="kv-inline">
+                <span class="muted-sm">需要吊销旧 Key？</span>
+                <button type="button" id="bot-goto-settings" class="btn btn-ghost btn-sm">前往设置</button>
+              </div>
+            </div>
+
+            <!-- Right: Dynamic Guide -->
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3 id="bot-guide-title" class="panel-title">AstrBot 接入配置</h3>
+                  <p id="bot-guide-tagline" class="muted-sm"></p>
+                </div>
+              </div>
+
+              <div id="bot-guide-body" class="guide-body"></div>
+
+              <div class="hairline"></div>
+
+              <div class="bot-test-row">
+                <button type="button" id="bot-test-btn" class="btn">一键测试 Bot 接口连通性</button>
+                <span id="bot-test-msg" class="muted-sm"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: MONITOR -->
+        <section id="tab-monitor" class="tab-panel" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">推理引擎状态</h3>
+                <p id="mon-engine-desc" class="muted-sm">正在获取服务端遥测…</p>
+              </div>
+              <div id="mon-admin-actions" class="btn-group" hidden>
+                <button type="button" id="mon-start-btn" class="btn btn-primary btn-sm">启动引擎</button>
+                <button type="button" id="mon-stop-btn" class="btn btn-sm">停止引擎</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-tile">
+              <span class="stat-label">GPU 温度</span>
+              <span id="stat-temp" class="stat-value tabular">--</span>
+              <span id="stat-temp-sub" class="muted-xs">≥ 80°C 自动温控暂停</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">显存占用</span>
+              <span id="stat-vram" class="stat-value tabular">--</span>
+              <div class="meter-track"><div id="stat-vram-bar" class="meter-fill" style="width:0%"></div></div>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-label">GPU 负载</span>
+              <span id="stat-util" class="stat-value tabular">--</span>
+              <span id="stat-gpu-name" class="muted-xs">未检测到 NVIDIA GPU</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">近 15 分钟负载与温度曲线</h3>
+                <p class="muted-sm">纵轴 0 ~ 100（青绿：GPU 负载 % · 琥珀虚线：温度 °C）</p>
+              </div>
+              <span id="mon-samples-count" class="muted-xs tabular">0 采样点</span>
+            </div>
+            <div id="mon-chart-wrap" class="chart-wrap">
+              <svg id="mon-chart-svg" class="load-chart" viewBox="0 0 720 200" preserveAspectRatio="none" role="img" aria-label="15分钟GPU负载折线图"></svg>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SETTINGS -->
+        <section id="tab-settings" class="tab-panel" hidden>
+          <!-- 1. Theme -->
+          <div class="panel">
+            <div class="settings-row">
+              <div>
+                <h3 class="panel-title">外观与主题</h3>
+                <p class="muted-sm">默认跟随系统自动切换浅色宣纸 / 深色石墨主题，也可手动固定。</p>
+              </div>
+              <div class="segmented segmented-compact" id="settings-theme-seg">
+                <button type="button" data-val="auto" class="seg-btn is-active">跟随系统</button>
+                <button type="button" data-val="light" class="seg-btn">浅色</button>
+                <button type="button" data-val="dark" class="seg-btn">深色</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. App Version & GitHub Update -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">应用版本与 GitHub 更新</h3>
+                <p id="upd-summary" class="muted-sm">当前版本：--</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="upd-check-btn" class="btn btn-primary btn-sm">检查新版本</button>
+                <a id="upd-release-link" class="btn btn-sm" href="#" target="_blank" rel="noopener noreferrer" hidden>前往 GitHub Release</a>
+                <button type="button" id="upd-ignore-btn" class="btn btn-ghost btn-sm" hidden>忽略此版本</button>
+              </div>
+            </div>
+
+            <div class="settings-form-row" id="upd-repo-row">
+              <label class="field-label-inline" for="upd-repo-input">GitHub 仓库</label>
+              <input id="upd-repo-input" type="text" class="input" placeholder="Arutoria2024/Siyin-Next" />
+              <button type="button" id="upd-save-repo-btn" class="btn btn-sm" hidden>保存仓库</button>
+            </div>
+
+            <div id="upd-notes-box" class="code-box" hidden>
+              <div class="muted-xs" style="margin-bottom:4px">更新日志摘要：</div>
+              <pre id="upd-notes-text" class="pre-wrap"></pre>
+            </div>
+
+            <div class="kv-row">
+              <div class="kv-main">
+                <div class="muted-xs">Docker 服务端一键升级命令</div>
+                <code class="code-inline">docker compose pull &amp;&amp; docker compose up -d</code>
+              </div>
+              <button type="button" id="upd-copy-docker" class="btn btn-ghost btn-sm">复制命令</button>
+            </div>
+          </div>
+
+          <!-- 3. Engine / Upstream Sync (Admin only) -->
+          <div class="panel admin-only" hidden>
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">引擎、模型与上游同步 (Arutoria2024/Siyin)</h3>
+                <p id="upstream-summary" class="muted-sm">追踪上游音色清单与文本侧车更新，同步时始终保留本机 Token。</p>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="upstream-check-btn" class="btn btn-sm">检查上游更新</button>
+                <button type="button" id="upstream-sync-btn" class="btn btn-sm">一键同步</button>
+                <button type="button" id="voices-rescan-btn" class="btn btn-ghost btn-sm">扫描音色</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Default Synthesis Parameters (Admin only) -->
+          <div class="panel admin-only" hidden>
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">默认合成参数</h3>
+                <p class="muted-sm">保存后热生效至服务端网关与所有 Bot / MCP 默认调用。</p>
+              </div>
+              <button type="button" id="params-save-btn" class="btn btn-primary btn-sm">保存默认参数</button>
+            </div>
+
+            <div class="params-grid">
+              <div class="control-block">
+                <label class="field-label" for="param-voice">默认音色</label>
+                <select id="param-voice" class="select"></select>
+              </div>
+              <div class="control-block">
+                <label class="field-label" for="param-speed">默认语速 (0.1 ~ 4.0)</label>
+                <input id="param-speed" type="number" step="0.02" min="0.1" max="4.0" value="0.88" class="input" />
+              </div>
+              <div class="control-block">
+                <label class="field-label" for="param-steps">采样步数 sample_steps (1 ~ 48)</label>
+                <input id="param-steps" type="number" step="1" min="1" max="48" value="4" class="input" />
+              </div>
+              <div class="control-block">
+                <label class="field-label" for="param-pause">段间停顿 ms (0 ~ 5000)</label>
+                <input id="param-pause" type="number" step="10" min="0" max="5000" value="180" class="input" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. API Tokens (Admin only) -->
+          <div class="panel admin-only" hidden>
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">API Token 管理</h3>
+                <p class="muted-sm">为每个 Bot 或远程设备签发独立只读密钥，可随时吊销。</p>
+              </div>
+            </div>
+
+            <form id="token-mint-form" class="settings-form-row">
+              <input id="token-new-name" type="text" class="input" placeholder="新密钥备注（如 AstrBot / 手机）" />
+              <select id="token-new-role" class="select" style="width:136px">
+                <option value="client">只读客户端</option>
+                <option value="admin">管理员</option>
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm">签发新密钥</button>
+            </form>
+
+            <div id="token-created-banner" class="code-box" hidden>
+              <div class="kv-inline">
+                <span class="muted-xs">新密钥仅展示这一次，请立即复制保存：</span>
+                <button type="button" id="token-copy-created" class="btn btn-primary btn-xs">复制明文</button>
+              </div>
+              <code id="token-created-value" class="code-inline"></code>
+            </div>
+
+            <div id="token-list" class="token-list"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Persistent Bottom Audio Dock -->
+      <footer id="player-dock" class="player-dock">
+        <div class="dock-meta">
+          <div id="dock-title" class="dock-title">等待播放</div>
+          <div id="dock-sub" class="muted-xs">输入文字点击「实时试听」，或从作品库播放</div>
+        </div>
+        <audio id="audio-player" class="audio-el" controls preload="metadata"></audio>
+        <a id="dock-download" class="btn btn-ghost btn-sm" download="siyin.mp3" hidden>下载</a>
+      </footer>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

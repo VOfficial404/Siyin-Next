@@ -85,3 +85,38 @@ func TestDiscoverUpstreamVoices(t *testing.T) {
 		t.Fatalf("expected @APP_ROOT@ resolved in manifest: %s", string(updated))
 	}
 }
+
+func TestUpdateConfigDefaultsAndNormalization(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "siyin.json")
+
+	// 1. Legacy config without "update" or "allow_remote_admin" gets safe defaults.
+	if err := os.WriteFile(cfgPath, []byte(`{"default_voice":"si"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath, dir)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.Network.AllowRemoteAdmin {
+		t.Fatal("expected AllowRemoteAdmin default false")
+	}
+	if !cfg.Update.Enabled || cfg.Update.Repo != "Arutoria2024/Siyin-Next" || cfg.Update.CheckIntervalHours != 12 {
+		t.Fatalf("unexpected default UpdateConfig: %+v", cfg.Update)
+	}
+
+	// 2. Explicit update.enabled=false is preserved while empty repo / 0 hours are normalized.
+	if err := os.WriteFile(cfgPath, []byte(`{"update":{"enabled":false,"repo":"","check_interval_hours":0}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, err := Load(cfgPath, dir)
+	if err != nil {
+		t.Fatalf("Load 2 failed: %v", err)
+	}
+	if cfg2.Update.Enabled {
+		t.Fatal("expected explicit update.enabled=false to be preserved")
+	}
+	if cfg2.Update.Repo != "Arutoria2024/Siyin-Next" || cfg2.Update.CheckIntervalHours != 12 {
+		t.Fatalf("expected Normalize to fill repo and interval: %+v", cfg2.Update)
+	}
+}

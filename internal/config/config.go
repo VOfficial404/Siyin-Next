@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/Arutoria2024/Siyin-Next/internal/version"
 )
 
 // Role defines access level for API and workbench endpoints.
@@ -120,11 +122,24 @@ type GatewayConfig struct {
 
 // NetworkConfig configures optional remote/LAN listener, TLS, and proxy trust.
 type NetworkConfig struct {
-	LANEnabled     bool     `json:"lan_enabled"`
-	LANPort        int      `json:"lan_port"`
-	TLSCert        string   `json:"tls_cert,omitempty"`
-	TLSKey         string   `json:"tls_key,omitempty"`
-	TrustedProxies []string `json:"trusted_proxies,omitempty"`
+	LANEnabled       bool     `json:"lan_enabled"`
+	LANPort          int      `json:"lan_port"`
+	AllowRemoteAdmin bool     `json:"allow_remote_admin"`
+	TLSCert          string   `json:"tls_cert,omitempty"`
+	TLSKey           string   `json:"tls_key,omitempty"`
+	TrustedProxies   []string `json:"trusted_proxies,omitempty"`
+}
+
+// UpdateConfig configures optional GitHub Release update checks for Siyin-Next.
+type UpdateConfig struct {
+	Enabled            bool   `json:"enabled"`
+	Repo               string `json:"repo"`
+	IgnoredVersion     string `json:"ignored_version,omitempty"`
+	CheckIntervalHours int    `json:"check_interval_hours"`
+	LastCheckedAt      string `json:"last_checked_at,omitempty"`
+	CachedLatest       string `json:"cached_latest,omitempty"`
+	CachedURL          string `json:"cached_url,omitempty"`
+	CachedNotes        string `json:"cached_notes,omitempty"`
 }
 
 // AuthConfig holds role-based multi-token configuration.
@@ -161,6 +176,7 @@ type Config struct {
 	Postprocess  PostprocessConfig      `json:"postprocess"`
 	Gateway      GatewayConfig          `json:"gateway"`
 	Network      NetworkConfig          `json:"network"`
+	Update       UpdateConfig           `json:"update"`
 	Auth         AuthConfig             `json:"auth"`
 	Paths        PathsConfig            `json:"paths,omitempty"`
 	TTSDefaults  TTSDefaults            `json:"tts_defaults"`
@@ -255,8 +271,14 @@ func Default(appRoot string) *Config {
 			EngineWaitSec:      30,
 		},
 		Network: NetworkConfig{
-			LANEnabled: false,
-			LANPort:    9890,
+			LANEnabled:       false,
+			LANPort:          9890,
+			AllowRemoteAdmin: false,
+		},
+		Update: UpdateConfig{
+			Enabled:            true,
+			Repo:               version.DefaultRepo,
+			CheckIntervalHours: 12,
 		},
 		TTSDefaults: TTSDefaults{
 			SpeedFactor: 0.88,
@@ -431,6 +453,7 @@ func (c *Config) EnsureBootstrap() {
 	if c.TTSDefaults.SampleSteps <= 0 {
 		c.TTSDefaults.SampleSteps = 4
 	}
+	c.Normalize()
 
 	// Migrate legacy single gateway.token into Auth.Tokens as admin token if absent.
 	if c.Gateway.Token != "" {
@@ -473,6 +496,20 @@ func (c *Config) EnsureBootstrap() {
 			CreatedAt: time.Now().Unix(),
 		}}, c.Auth.Tokens...)
 		c.Gateway.Token = tok
+	}
+}
+
+// Normalize applies safe defaults to optional configuration sections without
+// breaking existing configs or overwriting explicit false flags.
+func (c *Config) Normalize() {
+	if strings.TrimSpace(c.Update.Repo) == "" {
+		c.Update.Repo = version.DefaultRepo
+	} else {
+		c.Update.Repo = strings.TrimSpace(c.Update.Repo)
+	}
+	c.Update.IgnoredVersion = strings.TrimSpace(c.Update.IgnoredVersion)
+	if c.Update.CheckIntervalHours <= 0 {
+		c.Update.CheckIntervalHours = 12
 	}
 }
 

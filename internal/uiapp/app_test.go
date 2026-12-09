@@ -49,6 +49,15 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 		Speed:        0.88,
 		SampleRate:   24000,
 		CanAdmin:     true,
+		AppVersion:   "v0.2.0",
+		AppUpdate: api.AppUpdateStatus{
+			CurrentVersion: "v0.2.0",
+			LatestVersion:  "v0.3.0",
+			HasUpdate:      true,
+			Repo:           "Arutoria2024/Siyin-Next",
+			ReleaseURL:     "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0",
+			ReleaseNotes:   "- 全新多尺寸高清「祀」任务栏图标\n- 内置服务端 Web 控制面板 (/web/)\n- 支持 Docker / NVIDIA GPU 一键部署",
+		},
 		GPU:          &api.GPUInfo{Name: "NVIDIA GeForce RTX 4070", UtilPct: 45, VRAMUsedMB: 2850, VRAMTotalMB: 12282, TempC: 54},
 		History:      []api.LoadPoint{{TS: 1, GPU: &g1}, {TS: 2, GPU: &g2}, {TS: 3, GPU: &g3}},
 		LANIPs: []api.LocalIPInfo{
@@ -147,12 +156,15 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-monitor-dark.png"))
 	}
 
-	// Settings page (4 clean sections)
+	// Settings page (5 compact sections, masked profile tokens by default)
 	if err := tt.Click("设置"); err != nil {
 		t.Fatalf("click settings tab failed: %v", err)
 	}
-	if !tt.HasText("外观与主题") || !tt.HasText("默认合成参数") || !tt.HasText("服务端连接与安全密钥") {
-		t.Fatalf("expected 4-section Settings page, got: %v", tt.Texts())
+	if !tt.HasText("外观与主题") || !tt.HasText("应用版本与 GitHub 更新") || !tt.HasText("默认合成参数") || !tt.HasText("服务端连接与安全密钥") {
+		t.Fatalf("expected compact Settings sections with GitHub update card, got: %v", tt.Texts())
+	}
+	if tt.HasText("siyin_adm_demo1234567890") {
+		t.Fatalf("expected raw plaintext token hidden by default on Settings page")
 	}
 	if snapDir != "" {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-settings-dark.png"))
@@ -432,5 +444,166 @@ func TestBotWizardFirewallApplyButton(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for POST /api/v1/admin/network/firewall")
+	}
+}
+
+func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
+	checkCh := make(chan struct{}, 1)
+	cfgCh := make(chan api.UpdateConfigRequest, 2)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/check":
+			select {
+			case checkCh <- struct{}{}:
+			default:
+			}
+			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
+				CurrentVersion: "v0.2.0",
+				LatestVersion:  "v0.3.1",
+				HasUpdate:      true,
+				Repo:           "Arutoria2024/Siyin-Next",
+				ReleaseURL:     "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.1",
+				ReleaseNotes:   "Bug fixes and polish",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/update/config":
+			var req api.UpdateConfigRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			cfgCh <- req
+			ignored := req.IgnoredVersion != nil && *req.IgnoredVersion == "v0.3.1"
+			repo := "Arutoria2024/Siyin-Next"
+			if req.Repo != nil && *req.Repo != "" {
+				repo = *req.Repo
+			}
+			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
+				CurrentVersion: "v0.2.0",
+				LatestVersion:  "v0.3.1",
+				HasUpdate:      true,
+				Ignored:        ignored,
+				IgnoredVersion: func() string {
+					if req.IgnoredVersion != nil {
+						return *req.IgnoredVersion
+					}
+					return ""
+				}(),
+				Repo:       repo,
+				ReleaseURL: "https://github.com/" + repo + "/releases/tag/v0.3.1",
+			})
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	app := New(Options{
+		DefaultBaseURL: srv.URL,
+		DefaultToken:   "siyin_adm_demo1234567890",
+		DisablePolling: true,
+	})
+	app.connected.Set(true)
+	app.status.Set(client.WorkbenchStatus{
+		EngineOK:     true,
+		RuntimeReady: true,
+		CanAdmin:     true,
+		AppVersion:   "v0.2.0",
+		AppUpdate: api.AppUpdateStatus{
+			CurrentVersion: "v0.2.0",
+			LatestVersion:  "v0.3.0",
+			HasUpdate:      true,
+			Ignored:        false,
+			Repo:           "Arutoria2024/Siyin-Next",
+			ReleaseURL:     "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0",
+			ReleaseNotes:   "Highlight note",
+		},
+	})
+
+	tt := ui.NewTester(app.View, 1280, 840)
+
+	// 1. Update reminder pill appears when HasUpdate && !Ignored
+	if !tt.HasText("新版本 v0.3.0") {
+		t.Fatalf("expected top-bar update pill '新版本 v0.3.0', got: %v", tt.Texts())
+	}
+
+	// 2. Clicking the top-bar pill jumps straight to Settings
+	if err := tt.Click("新版本 v0.3.0"); err != nil {
+		t.Fatalf("click top-bar update pill: %v", err)
+	}
+	if app.tab.Peek() != tabSettings {
+		t.Fatalf("expected clicking update pill to switch to tabSettings, got %v", app.tab.Peek())
+	}
+
+	// 3. Settings page hides raw plaintext token until "手动添加 / 编辑服务端" is clicked
+	if tt.HasText("siyin_adm_demo1234567890") {
+		t.Fatalf("expected Settings page to hide raw token plaintext by default")
+	}
+	if !tt.HasText("手动添加 / 编辑服务端") {
+		t.Fatalf("expected manual server toggle button on Settings page, got: %v", tt.Texts())
+	}
+	if err := tt.Click("手动添加 / 编辑服务端"); err != nil {
+		t.Fatalf("click manual profile toggle: %v", err)
+	}
+	if !app.showManualProfile.Peek() || !tt.HasText("保存并切换") {
+		t.Fatalf("expected manual profile edit form to open after clicking toggle")
+	}
+
+	// 4. Test GitHub update actions: download, check, ignore
+	if err := tt.Click("前往 GitHub 下载"); err != nil {
+		t.Fatalf("click open GitHub release button: %v", err)
+	}
+	urls := tt.OpenedURLs()
+	if len(urls) == 0 || urls[len(urls)-1] != "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v0.3.0" {
+		t.Fatalf("unexpected opened release URLs: %v", urls)
+	}
+
+	if err := tt.Click("检查新版本"); err != nil {
+		t.Fatalf("click check app update: %v", err)
+	}
+	select {
+	case <-checkCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for POST /api/v1/admin/update/check")
+	}
+
+	// Pump Tester frames so ctx.Post applies v0.3.1
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if app.status.Peek().AppUpdate.LatestVersion == "v0.3.1" {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if app.status.Peek().AppUpdate.LatestVersion != "v0.3.1" {
+		t.Fatalf("expected LatestVersion=v0.3.1 after check, got %q", app.status.Peek().AppUpdate.LatestVersion)
+	}
+	if err := tt.Click("忽略此版本"); err != nil {
+		t.Fatalf("click ignore version: %v", err)
+	}
+	select {
+	case req := <-cfgCh:
+		if req.IgnoredVersion == nil || *req.IgnoredVersion != "v0.3.1" {
+			t.Fatalf("expected IgnoredVersion=v0.3.1, got %+v", req)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for POST /api/v1/admin/update/config")
+	}
+
+	// Pump frame so ignored status applies from server response, then verify top-bar pill hides on Studio
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if app.status.Peek().AppUpdate.Ignored {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !app.status.Peek().AppUpdate.Ignored {
+		t.Fatal("expected AppUpdate.Ignored=true after clicking ignore")
+	}
+	app.tab.Set(tabStudio)
+	tt.Frame()
+	if tt.HasText("新版本 v0.3.1") || tt.HasText("新版本 v0.3.0") {
+		t.Fatalf("expected top-bar update pill hidden when Ignored=true, got: %v", tt.Texts())
 	}
 }

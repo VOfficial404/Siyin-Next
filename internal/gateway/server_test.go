@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Arutoria2024/Siyin-Next/internal/api"
 	"github.com/Arutoria2024/Siyin-Next/internal/audio"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
 	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/Arutoria2024/Siyin-Next/internal/version"
 	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
 )
 
@@ -206,4 +208,191 @@ func TestStreamableHTTPMCPAndWorkbenchFlow(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("timed out waiting for workbench task to complete")
+}
+
+func TestWebPanelMountingAndRootRedirect(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	// 1. GET /web redirects to /web/ without auth (even remotely)
+	req := httptest.NewRequest(http.MethodGet, "/web", nil)
+	req.RemoteAddr = "192.168.1.88:50000"
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/web/" {
+		t.Fatalf("GET /web expected 302 -> /web/, got %d loc=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// 2. GET /web/ serves HTML without requiring HTTP auth
+	req2 := httptest.NewRequest(http.MethodGet, "/web/", nil)
+	req2.RemoteAddr = "192.168.1.88:50001"
+	rec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK || !strings.Contains(rec2.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("GET /web/ expected 200 HTML, got %d ct=%q", rec2.Code, rec2.Header().Get("Content-Type"))
+	}
+
+	// 3. GET / with Accept: text/html redirects to /web/
+	req3 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req3.RemoteAddr = "192.168.1.88:50002"
+	req3.Header.Set("Accept", "text/html,application/xhtml+xml")
+	rec3 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusFound || rec3.Header().Get("Location") != "/web/" {
+		t.Fatalf("GET / Accept:text/html expected 302 -> /web/, got %d loc=%q", rec3.Code, rec3.Header().Get("Location"))
+	}
+
+	// 4. GET / with JSON Accept on loopback preserves JSON service discovery
+	req4 := httptest.NewRequest(http.MethodGet, "/", nil)
+	req4.RemoteAddr = "127.0.0.1:50003"
+	req4.Header.Set("Accept", "application/json")
+	rec4 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec4, req4)
+	if rec4.Code != http.StatusOK || !strings.Contains(rec4.Body.String(), "siyin-next-gateway") {
+		t.Fatalf("GET / JSON discovery failed: %d %s", rec4.Code, rec4.Body.String())
+	}
+}
+
+func TestAllowRemoteAdminMode(t *testing.T) {
+	srv, cfg, cleanup := setupTestServer(t)
+	defer cleanup()
+	cfg.Network.AllowRemoteAdmin = true
+
+	// Remote admin token succeeds on /api/v1/admin/tokens and can revoke via DELETE
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tokens", strings.NewReader(`{"name":"Remote Bot","role":"client"}`))
+	reqCreate.RemoteAddr = "10.0.0.42:54321"
+	reqCreate.Header.Set("Authorization", "Bearer adm-token")
+	recCreate := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recCreate, reqCreate)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("remote admin create token failed with AllowRemoteAdmin=true: %d %s", recCreate.Code, recCreate.Body.String())
+	}
+	var created config.TokenRecord
+	if err := json.Unmarshal(recCreate.Body.Bytes(), &created); err != nil || created.ID == "" {
+		t.Fatalf("failed to decode created token: %v %s", err, recCreate.Body.String())
+	}
+
+	// DELETE /api/v1/admin/tokens/{id} revokes token cleanly
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/tokens/"+created.ID, nil)
+	reqDel.RemoteAddr = "10.0.0.42:54322"
+	reqDel.Header.Set("Authorization", "Bearer adm-token")
+	recDel := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/admin/tokens/{id} failed: %d %s", recDel.Code, recDel.Body.String())
+	}
+
+	// Remote admin reports can_admin=true on /api/v1/status
+	reqSt := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
+	reqSt.RemoteAddr = "10.0.0.42:54323"
+	reqSt.Header.Set("Authorization", "Bearer adm-token")
+	recSt := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recSt, reqSt)
+	if recSt.Code != http.StatusOK || !strings.Contains(recSt.Body.String(), `"can_admin":true`) {
+		t.Fatalf("expected can_admin:true for remote admin: %d %s", recSt.Code, recSt.Body.String())
+	}
+
+	// Remote client token is STILL blocked on admin endpoints even when AllowRemoteAdmin=true
+	reqClient := httptest.NewRequest(http.MethodPost, "/api/v1/admin/tokens", strings.NewReader(`{"name":"nope"}`))
+	reqClient.RemoteAddr = "10.0.0.42:54324"
+	reqClient.Header.Set("Authorization", "Bearer bot-token")
+	recClient := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recClient, reqClient)
+	if recClient.Code != http.StatusForbidden {
+		t.Fatalf("remote client must still get 403, got %d", recClient.Code)
+	}
+}
+
+func TestUpdateEndpointsAndStatusFields(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	mockGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v9.9.9",
+			"html_url": "https://github.com/Arutoria2024/Siyin-Next/releases/tag/v9.9.9",
+			"body":     "New release notes",
+		})
+	}))
+	defer mockGH.Close()
+
+	srv.Updater().BaseAPIURL = mockGH.URL
+	srv.Updater().HTTPClient = mockGH.Client()
+
+	// 1. Client can GET /api/v1/update
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/update", nil)
+	reqGet.RemoteAddr = "192.168.1.50:1234"
+	reqGet.Header.Set("Authorization", "Bearer bot-token")
+	recGet := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recGet, reqGet)
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/update failed: %d %s", recGet.Code, recGet.Body.String())
+	}
+	var st api.AppUpdateStatus
+	if err := json.Unmarshal(recGet.Body.Bytes(), &st); err != nil {
+		t.Fatalf("unmarshal update status: %v", err)
+	}
+	if st.CurrentVersion != version.Version {
+		t.Fatalf("expected current_version=%q, got %q", version.Version, st.CurrentVersion)
+	}
+
+	// 2. Admin POST /api/v1/admin/update/check fetches live release
+	reqCheck := httptest.NewRequest(http.MethodPost, "/api/v1/admin/update/check", strings.NewReader(`{}`))
+	reqCheck.RemoteAddr = "127.0.0.1:1234"
+	reqCheck.Header.Set("Authorization", "Bearer adm-token")
+	recCheck := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recCheck, reqCheck)
+	if recCheck.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/admin/update/check failed: %d %s", recCheck.Code, recCheck.Body.String())
+	}
+	var checked api.AppUpdateStatus
+	_ = json.Unmarshal(recCheck.Body.Bytes(), &checked)
+	if !checked.HasUpdate || checked.LatestVersion != "v9.9.9" || checked.Ignored {
+		t.Fatalf("unexpected checked status: %+v", checked)
+	}
+
+	// 3. GET /api/v1/status includes app_version and app_update
+	reqStatus := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
+	reqStatus.RemoteAddr = "127.0.0.1:1234"
+	reqStatus.Header.Set("Authorization", "Bearer adm-token")
+	recStatus := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recStatus, reqStatus)
+	if recStatus.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/status failed: %d", recStatus.Code)
+	}
+	var statusPayload struct {
+		AppVersion string              `json:"app_version"`
+		AppUpdate  api.AppUpdateStatus `json:"app_update"`
+	}
+	if err := json.Unmarshal(recStatus.Body.Bytes(), &statusPayload); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if statusPayload.AppVersion != version.Version || !statusPayload.AppUpdate.HasUpdate || statusPayload.AppUpdate.LatestVersion != "v9.9.9" {
+		t.Fatalf("unexpected status app_version/app_update: %+v", statusPayload)
+	}
+
+	// 4. Admin POST /api/v1/admin/update/config ignores v9.9.9
+	reqCfg := httptest.NewRequest(http.MethodPost, "/api/v1/admin/update/config", strings.NewReader(`{"ignored_version":"v9.9.9"}`))
+	reqCfg.RemoteAddr = "127.0.0.1:1234"
+	reqCfg.Header.Set("Authorization", "Bearer adm-token")
+	recCfg := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recCfg, reqCfg)
+	if recCfg.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/admin/update/config failed: %d %s", recCfg.Code, recCfg.Body.String())
+	}
+	var updated api.AppUpdateStatus
+	_ = json.Unmarshal(recCfg.Body.Bytes(), &updated)
+	if !updated.Ignored || updated.IgnoredVersion != "v9.9.9" {
+		t.Fatalf("expected Ignored=true after config update: %+v", updated)
+	}
+
+	// 5. Invalid repo rejected with 400
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/admin/update/config", strings.NewReader(`{"repo":"https://bad/repo"}`))
+	reqBad.RemoteAddr = "127.0.0.1:1234"
+	reqBad.Header.Set("Authorization", "Bearer adm-token")
+	recBad := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid repo, got %d", recBad.Code)
+	}
 }

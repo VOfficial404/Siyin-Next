@@ -28,7 +28,10 @@ import (
 	"github.com/Arutoria2024/Siyin-Next/internal/mcp"
 	"github.com/Arutoria2024/Siyin-Next/internal/runtime"
 	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/Arutoria2024/Siyin-Next/internal/update"
 	"github.com/Arutoria2024/Siyin-Next/internal/upstream"
+	"github.com/Arutoria2024/Siyin-Next/internal/version"
+	"github.com/Arutoria2024/Siyin-Next/internal/webpanel"
 	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
 )
 
@@ -57,6 +60,8 @@ type Server struct {
 	wb          *workbench.Service
 	mgr         *runtime.Manager
 	installer   *runtime.Installer
+	updater     *update.Checker
+	webPanel    http.Handler
 	mcpSrv      *mcp.Server
 	mcpAudioMu  sync.Mutex
 	mcpAudios   map[string]mcpAudioItem
@@ -71,19 +76,35 @@ type Server struct {
 // New creates a gateway Server wired to synthesizer, workbench, and runtime manager.
 func New(cfg *config.Config, cfgPath string, synth *tts.Synthesizer, wb *workbench.Service, mgr *runtime.Manager) *Server {
 	s := &Server{
-		cfg:     cfg,
-		cfgPath: cfgPath,
-		auth:    auth.New(cfg.Auth.Tokens, cfg.Network.TrustedProxies, cfg.Gateway.MaxConcurrentPerIP),
-		synth:   synth,
-		wb:      wb,
-		mgr:     mgr,
-		logger:  log.New(os.Stderr, "[gateway] ", log.LstdFlags),
+		cfg:      cfg,
+		cfgPath:  cfgPath,
+		auth:     auth.New(cfg.Auth.Tokens, cfg.Network.TrustedProxies, cfg.Gateway.MaxConcurrentPerIP),
+		synth:    synth,
+		wb:       wb,
+		mgr:      mgr,
+		webPanel: webpanel.Handler(),
+		logger:   log.New(os.Stderr, "[gateway] ", log.LstdFlags),
 	}
+	s.updater = update.NewChecker(cfg.Update, func(u config.UpdateConfig) {
+		s.mu.Lock()
+		s.cfg.Update = u
+		_ = s.saveConfigLocked()
+		s.mu.Unlock()
+	})
 	if mgr != nil {
 		s.installer = runtime.NewInstaller(mgr)
 	}
 	s.mcpSrv = mcp.NewServer(&inProcessMCPOps{srv: s})
 	return s
+}
+
+// Updater exposes the app update checker (useful for configuring test endpoints).
+func (s *Server) Updater() *update.Checker {
+	return s.updater
+}
+
+func (s *Server) localOnlyAdmin() bool {
+	return !s.config().Network.AllowRemoteAdmin
 }
 
 // Handler returns the root http.Handler (useful for httptest and embedded serving).
@@ -138,6 +159,9 @@ func (s *Server) Start(ctx context.Context) error {
 			s.lanErr = err.Error()
 			s.mu.Unlock()
 		}
+	}
+	if cfg.Update.Enabled && s.updater != nil {
+		s.updater.CheckAsync(ctx)
 	}
 	return nil
 }
@@ -249,8 +273,22 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := r.URL.Path
 
-	// Root service discovery (loopback unauthenticated; remote requires auth).
+	// Embedded Web Control Panel shell (static HTML/JS/CSS; SPA authenticates via /api/v1/*).
+	if path == "/web" {
+		http.Redirect(w, r, "/web/", http.StatusFound)
+		return
+	}
+	if strings.HasPrefix(path, "/web/") {
+		s.webPanel.ServeHTTP(w, r)
+		return
+	}
+
+	// Root service discovery: browser HTML requests redirect to /web/; API clients receive JSON.
 	if path == "/" && r.Method == http.MethodGet {
+		if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+			http.Redirect(w, r, "/web/", http.StatusFound)
+			return
+		}
 		if !auth.IsLoopbackRemote(r.RemoteAddr) {
 			if _, ok := s.auth.Authenticate(r); !ok {
 				writeErr(w, http.StatusUnauthorized, "invalid or missing token")
@@ -259,8 +297,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"service": "siyin-next-gateway",
-			"version": "2.0.0",
+			"version": version.Version,
 			"endpoints": []string{
+				"GET  /web/                             (Embedded Web Control Panel)",
 				"GET  /v1/health",
 				"GET  /v1/models",
 				"GET  /v1/voices",
@@ -271,6 +310,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				"POST /v1/tts/stream                    (Legacy stream)",
 				"POST /mcp                              (Streamable HTTP MCP)",
 				"GET/POST /api/v1/tasks                 (Workbench library & queue)",
+				"GET  /api/v1/update                    (Cached GitHub Release update status)",
 			},
 		})
 		return
@@ -336,12 +376,17 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// ---- Streamable HTTP MCP ----
 	if path == "/mcp" {
-		// Remote non-loopback admin tokens can still be limited: local-only for admin tools!
-		s.mcpSrv.ServeHTTP(w, r, principal.CanAdmin(true))
+		s.mcpSrv.ServeHTTP(w, r, principal.CanAdmin(s.localOnlyAdmin()))
 		return
 	}
 	if strings.HasPrefix(path, "/api/v1/mcp/audio/") && r.Method == http.MethodGet {
 		s.handleMCPAudioDownload(w, r, strings.TrimPrefix(path, "/api/v1/mcp/audio/"))
+		return
+	}
+
+	// ---- App Update Status (Client or Admin, returns cached status) ----
+	if path == "/api/v1/update" && r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, s.updater.Status())
 		return
 	}
 
@@ -351,10 +396,15 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ---- Admin API (STRICTLY local loopback admin only, fixing original LAN privilege leak!) ----
+	// ---- Admin API (loopback-only by default; remote admin requires AllowRemoteAdmin=true + Admin Token) ----
 	if strings.HasPrefix(path, "/api/v1/admin/") {
-		if !principal.CanAdmin(true) {
-			writeErr(w, http.StatusForbidden, "管理操作（服务启停、密钥与网络设置、参考音频修改）仅允许本机管理员执行")
+		localOnly := s.localOnlyAdmin()
+		if !principal.CanAdmin(localOnly) {
+			if principal.Role != config.RoleAdmin {
+				writeErr(w, http.StatusForbidden, "管理操作需要管理员角色 Token")
+			} else {
+				writeErr(w, http.StatusForbidden, "管理操作（服务启停、密钥与网络设置、参考音频修改）仅允许本机管理员执行（如需远程管理请开启 --allow-remote-admin）")
+			}
 			return
 		}
 		s.handleAdmin(w, r)
@@ -963,6 +1013,7 @@ func (s *Server) handleWorkbench(w http.ResponseWriter, r *http.Request, p auth.
 			installSt = st
 			runtimeReady = runtimeReady || st.Ready
 		}
+		canAdmin := p.CanAdmin(s.localOnlyAdmin())
 		resp := map[string]any{
 			"engine_ok":     eng.OK,
 			"starting":      s.mgr != nil && s.mgr.Starting(),
@@ -977,11 +1028,13 @@ func (s *Server) handleWorkbench(w http.ResponseWriter, r *http.Request, p auth.
 			"gpu":           gpu,
 			"history":       history,
 			"formats":       audio.AvailableFormats(audio.FindFFmpeg(cfg)),
-			"can_admin":     p.CanAdmin(true),
+			"can_admin":     canAdmin,
 			"lan_enabled":   cfg.Network.LANEnabled,
 			"lan_port":      cfg.Network.LANPort,
+			"app_version":   version.Version,
+			"app_update":    s.updater.Status(),
 		}
-		if p.CanAdmin(true) {
+		if canAdmin {
 			resp["lan_ips"] = runtime.LocalIPv4Addresses()
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -1212,39 +1265,34 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			ID string `json:"id"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
-		s.mu.Lock()
-		activeAdmins := 0
-		for _, t := range s.cfg.Auth.Tokens {
-			if t.Role == config.RoleAdmin && !t.Revoked && t.ID != body.ID {
-				activeAdmins++
-			}
-		}
-		found := false
-		for i := range s.cfg.Auth.Tokens {
-			if s.cfg.Auth.Tokens[i].ID == body.ID {
-				if s.cfg.Auth.Tokens[i].Role == config.RoleAdmin && activeAdmins == 0 {
-					s.mu.Unlock()
-					writeErr(w, http.StatusBadRequest, "不能吊销最后一个管理员 Token")
-					return
-				}
-				s.cfg.Auth.Tokens[i].Revoked = true
-				found = true
-				break
-			}
-		}
-		if !found {
-			s.mu.Unlock()
-			writeErr(w, http.StatusNotFound, "token not found")
+		s.revokeTokenByID(w, body.ID)
+		return
+
+	case "/api/v1/admin/update/check":
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "use POST")
 			return
 		}
-		s.auth.Update(s.cfg.Auth.Tokens, s.cfg.Network.TrustedProxies, s.cfg.Gateway.MaxConcurrentPerIP)
-		err := s.saveConfigLocked()
-		s.mu.Unlock()
+		st := s.updater.Check(r.Context(), true)
+		writeJSON(w, http.StatusOK, st)
+		return
+
+	case "/api/v1/admin/update/config":
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "use POST")
+			return
+		}
+		var req api.UpdateConfigRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		st, err := s.updater.UpdateConfig(req)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		writeJSON(w, http.StatusOK, st)
 		return
 
 	case "/api/v1/admin/network":
@@ -1568,7 +1616,51 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "app_root": cand, "install": st})
 		return
 	}
+	if strings.HasPrefix(path, "/api/v1/admin/tokens/") && r.Method == http.MethodDelete {
+		id := strings.TrimPrefix(path, "/api/v1/admin/tokens/")
+		if id != "" && !strings.Contains(id, "/") {
+			s.revokeTokenByID(w, id)
+			return
+		}
+	}
 	writeErr(w, http.StatusNotFound, "unknown admin endpoint")
+}
+
+func (s *Server) revokeTokenByID(w http.ResponseWriter, id string) {
+	id = strings.TrimSpace(id)
+	s.mu.Lock()
+	activeAdmins := 0
+	for _, t := range s.cfg.Auth.Tokens {
+		if t.Role == config.RoleAdmin && !t.Revoked && t.ID != id {
+			activeAdmins++
+		}
+	}
+	found := false
+	for i := range s.cfg.Auth.Tokens {
+		if s.cfg.Auth.Tokens[i].ID == id {
+			if s.cfg.Auth.Tokens[i].Role == config.RoleAdmin && activeAdmins == 0 {
+				s.mu.Unlock()
+				writeErr(w, http.StatusBadRequest, "不能吊销最后一个管理员 Token")
+				return
+			}
+			s.cfg.Auth.Tokens[i].Revoked = true
+			found = true
+			break
+		}
+	}
+	if !found {
+		s.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "token not found")
+		return
+	}
+	s.auth.Update(s.cfg.Auth.Tokens, s.cfg.Network.TrustedProxies, s.cfg.Gateway.MaxConcurrentPerIP)
+	err := s.saveConfigLocked()
+	s.mu.Unlock()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // inProcessMCPOps executes MCP tools directly against the running gateway Server.

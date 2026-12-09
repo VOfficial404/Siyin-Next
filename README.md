@@ -13,12 +13,14 @@
 
 1. **C/S 解耦 + 桌面本地托管，覆盖五端与浏览器**
    - 客户端使用 **MyGo 纯 Go Native UI（GPU 绘制、零 WebView、无 CGO）** 编写，自适应桌面宽屏（侧边栏 + 系统托盘、平台原生 CJK 字体、自动亮暗主题）与移动端窄屏（底部导航栏），同源编译支持 **Windows / macOS / Linux / Android / iOS / WebAssembly**。
+   - Windows 桌面端通过纯 Go 脚本 `scripts/gen_ico_from_logo.go` 从官方 Logo 生成 7 尺寸（`16`–`256px`）高可见度任务栏图标，桌面端与 Web 端均提供非侵入式 **GitHub Release 新版本轻提醒**（顶栏胶囊 + 设置页更新卡片，支持自定义仓库与忽略版本）。
    - 音频播放采用 MyGo 内置跨平台 `mygo/audio`，支持实时流式 PCM 试听、作品回放与原生保存对话框导出。
    - 桌面端自动内嵌/托管本地服务端与推理进程，支持 Windows 单实例防多开（自动唤起已有窗口）；默认数据目录遵循系统 AppData 规范（Windows `%LocalAppData%\Siyin-Next`、macOS `~/Library/Application Support/Siyin-Next`、Linux `~/.local/share/siyin-next`），在可执行文件同级放置 `portable.flag` 可切换便携模式（`<exeDir>/data`），亦可通过 `SIYIN_APP_ROOT` 覆盖。
    - 内置一键下载运行时并支持自定义镜像前缀 / HTTP 代理加速（如 `https://ghfast.top/`、`http://127.0.0.1:7890`），Bot 向导集成 Windows 防火墙一键放行局域网规则（附可复制管理员 PowerShell 命令回退）。
-2. **Go 统一重写控制面 + 单文件跨平台 CLI (`siyin`)**
-   - 网关、SQLite 作品库、进程托管、双模 MCP 与 CLI 统一为纯 Go 代码（仅保留 `gsv.cpp` C++ 引擎与 Python `sidecar/` 文本前端）。
-   - 提供完整 CLI：`siyin serve / speak / mcp / tasks / status / doctor / config`，支持管道输入与终端实时流式播放。
+2. **Go 统一重写控制面 + 零依赖内嵌 Web 控制台 + 单文件跨平台 CLI (`siyin`)**
+   - 网关、SQLite 作品库、进程托管、双模 MCP、版本更新检测（`internal/version` + `internal/update`）与 CLI 统一为纯 Go 代码（仅保留 `gsv.cpp` C++ 引擎与 Python `sidecar/` 文本前端）。
+   - 内嵌零外部 CDN 依赖的 **Server Web Control Panel（`/web/`）**，支持语音合成、作品库播放/导出、Bot 接入向导、GPU 监控、Token 管理与 GitHub 更新检查；浏览器访问根路径 `/` 自动跳转 `/web/`，API 客户端保持 JSON 发现响应不变。
+   - 提供完整 CLI：`siyin serve / setup / speak / mcp / tasks / status / doctor / sync / update / config`，支持管道输入、终端实时流式播放与服务器 Docker/NVIDIA GPU 一键部署。
 3. **全面兼容 AI Bot 与 Agent 生态（AstrBot / Muse / Grok Bot / Claude / Cursor）**
    - **OpenAI TTS 兼容**：`POST /v1/audio/speech`（`mp3`/`opus`/`wav`/`pcm`/`flac`/`aac`，自动映射 `alloy` 等占位音色到 `si`）与 `GET /v1/models`。
    - **GPT-SoVITS API v2 兼容**：`GET/POST /tts`。
@@ -26,7 +28,7 @@
    - **双模 MCP**：本地 `siyin mcp`（stdio）+ 远程 `POST /mcp`（Streamable HTTP），完整保留 7 个工具。
 4. **核心质量与安全修复**
    - **修复 48k→24k 混叠失真**：用 63-tap Blackman-sinc 低通抗混叠 FIR 重采样器替代原版无滤波线性抽取，同时修复原版结尾淡出方向反转的 Bug。
-   - **修复局域网权限越权 + 角色分级多 Token**：严格分离 `admin`（仅本机回环可启停服务、修改参考音频/参数/网络/密钥）与 `client`（可为 AstrBot / Muse / Grok Bot / 手机端分别签发独立 Token 并随时吊销），支持可信反代白名单（防 `X-Forwarded-For` 伪造）与可选 TLS。
+   - **修复局域网权限越权 + 角色分级多 Token**：严格分离 `admin`（默认仅本机回环可启停服务、修改参考音频/参数/网络/密钥；无头 Linux/Docker 服务器可显式传入 `--allow-remote-admin` 配合强 Admin Token 开启远程管理）与 `client`（可为 AstrBot / Muse / Grok Bot / 手机端分别签发独立 Token 并随时吊销），支持可信反代白名单（防 `X-Forwarded-For` 伪造）与可选 TLS。
    - **修复作品库扫描与导出阻塞**：列表查询与队列轮询不再读取 50 万字全文，导出操作不阻塞正在合成的任务。
 
 ---
@@ -73,10 +75,12 @@ go build -o bin/siyin ./cmd/siyin
 go build -o bin/siyin-app ./cmd/siyin-app
 ```
 
-Windows 下推荐使用内置打包脚本生成**无黑框且带祀音图标**的 GUI 可执行文件（纯 Go `scripts/gen_winres.go` 生成 `.syso`，零外部依赖）：
+Windows 下推荐使用内置打包脚本生成**无黑框且带高可见度祀音任务栏图标**的 GUI 可执行文件（`scripts/gen_ico_from_logo.go` 从 `assets/logo.png` 生成 7 尺寸 `.ico`，纯 Go `scripts/gen_winres.go` 生成 `.syso`，零外部依赖）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
+# 如需在修改 assets/logo.png 后重新生成多尺寸 .ico：
+powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1 -RegenIcon
 ```
 
 ### 3. 启动服务与 CLI 使用
@@ -89,8 +93,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 ./bin/siyin sync
 ./bin/siyin sync --apply
 
-# 启动无头服务端（默认仅监听 127.0.0.1:9881；加 --lan 开启局域网 9890；加 --autostart 自动拉起本地引擎）
+# 启动无头服务端（默认监听 127.0.0.1:9881 并开放内嵌 Web 控制台 /web/；
+# 加 --lan 开启局域网 9890；加 --autostart 自动拉起本地引擎；服务器远程管理可加 --allow-remote-admin）
 ./bin/siyin serve --autostart --lan
+
+# 检查 GitHub Release 新版本（离线或未发版时友好提示，不阻断启动）
+./bin/siyin update --check
 
 # 为 AstrBot / Muse / Grok Bot / 手机端签发独立 client Token
 ./bin/siyin config create-token --name "AstrBot" --role client
@@ -104,6 +112,20 @@ echo "Hello from Siyin-Next!" | ./bin/siyin speak - --lang en --play
 ./bin/siyin tasks list
 ./bin/siyin tasks export <TASK_ID> --format mp3 -o ch1.mp3
 ```
+
+### 4. Docker / Linux 服务器部署（含 Web 控制台与 NVIDIA GPU）
+
+本仓库内置多阶段 `Dockerfile`、`docker-compose.yml` 与 NVIDIA GPU 叠加配置 `docker-compose.gpu.yml`，启动后浏览器直接访问 `http://<server>:9881/web/` 即可使用内嵌 Web 控制台（配合 `--allow-remote-admin` / `SIYIN_ALLOW_REMOTE_ADMIN=1` 与 `SIYIN_ADMIN_TOKEN` 进行远程管理）：
+
+```bash
+# 标准部署（默认轻量模式，可对接外部推理后端或挂载模型到 ./data）
+docker compose up -d --build
+
+# NVIDIA GPU 部署（含 CUDA 构建 gsv.cpp + sidecar 环境与 GPU 透传）
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+完整无头 Linux、`systemd`、HTTPS 反向代理（Caddy / Nginx / Cloudflare Tunnel / Tailscale Funnel）与升级指南见 **[docs/docker-server.md](docs/docker-server.md)**。
 
 ---
 
@@ -162,17 +184,20 @@ mygo build -platform android
 go test -count=1 ./...
 ```
 
-测试覆盖全部 11 个核心包：
+测试覆盖全部 14 个核心包：
 - `internal/audio`：48k→24k 抗混叠 FIR 滤波衰减验证（>55dB 阻带抑制）、WAV 往返、后处理参数边界校验
 - `internal/auth`：多 Token 角色分级、吊销、`X-Forwarded-For` 可信代理防伪造
-- `internal/client`：`siyin://` 连接码编解码、`LivePCMDecoder` 流式播放与 Bot 连通性检测
-- `internal/config`：原版 `config.json` 迁移、`@APP_ROOT@` 解析、跨平台 AppData/`portable.flag`/`sidecar/` 定位、本地 Token 自动同步与端口冲突校验
-- `internal/gateway`：OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`、原生流式、局域网越权拦截（403）、防火墙/镜像参数管理接口、HTTP MCP 与 SQLite 作品库全流程
+- `internal/client`：`siyin://` 连接码编解码、`LivePCMDecoder` 流式播放、Bot 连通性检测与更新检查 API
+- `internal/config`：原版 `config.json` 迁移、`@APP_ROOT@` 解析、跨平台 AppData/`portable.flag`/`sidecar/` 定位、`AllowRemoteAdmin`/`UpdateConfig` 默认与兼容、本地 Token 自动同步与端口冲突校验
+- `internal/gateway`：OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`、原生流式、局域网越权拦截（403）与 `AllowRemoteAdmin` 开关、`/web/` 内嵌控制台路由、`/api/v1/update` 更新接口、防火墙/镜像参数管理接口、HTTP MCP 与 SQLite 作品库全流程
 - `internal/mcp`：stdio + Streamable HTTP 双模 JSON-RPC 生命周期、7 工具注册与 admin 权限隔离
 - `internal/runtime`：分卷 ZIP 下载、SHA-256 校验与损坏清理、HTTP Range 断点续传、镜像前缀/代理安全校验、`sidecar/` 与捆绑 FFmpeg 诊断及防火墙规则辅助
 - `internal/tts`：中英混合不断词分段、流水线有序输出与奇数字节对齐
-- `internal/uiapp`：MyGo `ui.NewTester` 无头桌面（1280×840）/移动端（390×844）响应式交互、导出保存对话框、镜像/代理表单与防火墙按钮测试
+- `internal/uiapp`：MyGo `ui.NewTester` 无头桌面（1280×840）/移动端（390×844）响应式交互、顶栏更新轻提醒胶囊、已保存服务端脱敏行、导出保存对话框、镜像/代理表单与防火墙按钮测试
+- `internal/update`：GitHub Release 异步更新检测、12h 缓存 TTL、仓库格式校验与离线/404 优雅降级
 - `internal/upstream`：上游更新检测与安全路径同步
+- `internal/version`：语义化版本号注入与 `CompareSemver` 比较（含 `v` 前缀、预发布与 `dev`）
+- `internal/webpanel`：零依赖内嵌 Web 控制台（`/web/` 路由、无 CDN 校验、主题配色与静态资源头验证）
 - `internal/workbench`：长文切分、异步合成、取消与断点续合、WAV 导入、波形峰谷与非阻塞导出
 
 ---

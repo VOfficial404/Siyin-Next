@@ -52,6 +52,8 @@ type WorkbenchStatus struct {
 	LANEnabled   bool                `json:"lan_enabled"`
 	LANPort      int                 `json:"lan_port"`
 	LANIPs       []api.LocalIPInfo   `json:"lan_ips"`
+	AppVersion   string              `json:"app_version"`
+	AppUpdate    api.AppUpdateStatus `json:"app_update"`
 }
 
 // TokenSummary mirrors masked token rows from GET /api/v1/admin/tokens.
@@ -446,6 +448,21 @@ func (c *Client) CancelRuntimeInstall(ctx context.Context) error {
 
 func (c *Client) AttachRuntimeDir(ctx context.Context, path string) error {
 	return c.doJSON(ctx, http.MethodPost, "/api/v1/admin/runtime/attach", map[string]any{"path": path}, nil)
+}
+
+func (c *Client) GetAppUpdate(ctx context.Context) (api.AppUpdateStatus, error) {
+	var out api.AppUpdateStatus
+	return out, c.doJSON(ctx, http.MethodGet, "/api/v1/update", nil, &out)
+}
+
+func (c *Client) CheckAppUpdate(ctx context.Context) (api.AppUpdateStatus, error) {
+	var out api.AppUpdateStatus
+	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/update/check", map[string]any{}, &out)
+}
+
+func (c *Client) SetUpdateConfig(ctx context.Context, req api.UpdateConfigRequest) (api.AppUpdateStatus, error) {
+	var out api.AppUpdateStatus
+	return out, c.doJSON(ctx, http.MethodPost, "/api/v1/admin/update/config", req, &out)
 }
 
 // TestBotConnection verifies that a given baseURL + token can reach OpenAI /v1/models and /v1/health.

@@ -1,0 +1,46 @@
+services:
+  siyin:
+    image: siyin-next:latest
+    container_name: siyin-next
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SIYIN_VERSION: ${SIYIN_VERSION:-dev}
+        SIYIN_COMMIT: ${SIYIN_COMMIT:-docker}
+        BUILD_GSV_CPP: ${BUILD_GSV_CPP:-0}
+        GSV_BACKEND: ${GSV_BACKEND:-cpu}
+        INSTALL_SIDECAR_DEPS: ${INSTALL_SIDECAR_DEPS:-0}
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    ports:
+      - "${SIYIN_PORT:-9881}:9881"
+      # Optional: expose dedicated LAN port if you enable SIYIN_LAN=1
+      # - "9890:9890"
+    volumes:
+      - ./data:/data
+    environment:
+      SIYIN_APP_ROOT: /data
+      SIYIN_HOST: 0.0.0.0
+      SIYIN_PORT: "9881"
+      # Strongly recommended: set a fixed admin token for Web Control Panel login.
+      # Leave empty to let siyin auto-generate one in /data/siyin.json on first boot.
+      SIYIN_ADMIN_TOKEN: ${SIYIN_ADMIN_TOKEN:-}
+      SIYIN_ALLOW_REMOTE_ADMIN: ${SIYIN_ALLOW_REMOTE_ADMIN:-1}
+      # Set to 1 to automatically download upstream models/ into /data/models on first boot.
+      SIYIN_AUTO_DOWNLOAD_MODELS: ${SIYIN_AUTO_DOWNLOAD_MODELS:-0}
+      # Optional GitHub mirror prefix for mainland China (e.g. https://ghfast.top/)
+      SIYIN_MIRROR_PREFIX: ${SIYIN_MIRROR_PREFIX:-}
+      # Optional remote gsv_server endpoint for gateway/GPU separation (e.g. http://192.168.1.50:9880)
+      SIYIN_EXTERNAL_BACKEND_URL: ${SIYIN_EXTERNAL_BACKEND_URL:-}
+      # auto | 1 | 0 — auto starts local engine when /data/engine/gsv_server is present
+      SIYIN_AUTOSTART: ${SIYIN_AUTOSTART:-auto}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9881/v1/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

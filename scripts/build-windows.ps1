@@ -12,6 +12,7 @@ param(
     [string]$OutDir = "",
     [ValidateSet("amd64", "386", "arm64")]
     [string]$Arch = "amd64",
+    [switch]$RegenIcon,
     [switch]$KeepSyso,
     [switch]$SkipCLI
 )
@@ -31,7 +32,24 @@ if (-not $GoCmd) {
     throw "Go toolchain not found on PATH. Please install Go 1.27+ or add go/bin to PATH."
 }
 
+$LogoPath = Join-Path $RepoRoot "assets\logo.png"
 $IcoPath = Join-Path $RepoRoot "assets\icons\si-voice.ico"
+if ($RegenIcon -or -not (Test-Path -LiteralPath $IcoPath)) {
+    if (-not (Test-Path -LiteralPath $LogoPath)) {
+        throw "Logo file not found: $LogoPath"
+    }
+    Push-Location $RepoRoot
+    try {
+        Write-Host "[0/3] Regenerating multi-size icon ($IcoPath) from assets/logo.png..."
+        & go run ./scripts/gen_ico_from_logo.go -in $LogoPath -out $IcoPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "gen_ico_from_logo.go failed with exit code $LASTEXITCODE"
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
 if (-not (Test-Path -LiteralPath $IcoPath)) {
     throw "Icon file not found: $IcoPath"
 }

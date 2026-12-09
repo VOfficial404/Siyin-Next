@@ -1,0 +1,63 @@
+# Git & VCS
+.git
+.gitignore
+.github
+
+# Build outputs & binaries
+dist
+out
+data
+bin
+build
+release
+logs
+*.exe
+*.dll
+*.so
+*.dylib
+*.wasm
+*.syso
+*.ipa
+*.apk
+*.aab
+*.dmg
+*.AppImage
+
+# Local runtime, models, media & database artifacts
+app/engine
+app/models
+app/python
+app/tools
+app/out
+app/run
+app/logs
+*.db*
+*.sqlite*
+*.wav
+*.pcm
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.gguf
+
+# Private local configuration & secrets
+config.json
+siyin.json
+profiles.json
+*.local.json
+.env
+.env.*
+
+# Python & Node/MyGo caches
+**/__pycache__
+*.py[cod]
+.venv
+node_modules
+.mygo
+
+# Editor & OS metadata
+.DS_Store
+Thumbs.db
+.vscode
+.idea

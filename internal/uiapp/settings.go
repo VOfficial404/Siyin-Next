@@ -6,20 +6,22 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Arutoria2024/Siyin-Next/internal/api"
 	"github.com/Arutoria2024/Siyin-Next/internal/client"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// buildSettings consolidates all global preferences into 4 calm sections:
-// 1. 外观主题  2. 引擎、模型与上游同步  3. 默认合成参数  4. 服务端连接与安全密钥
+// buildSettings consolidates global preferences into compact, breathable sections:
+// 1. 外观与主题  2. 应用版本与 GitHub 更新  3. 引擎、模型与上游同步
+// 4. 默认合成参数  5. 服务端连接与安全密钥
 func (a *App) buildSettings(ctx *ui.Context) {
-	ui.Column().Style(stColGap).Children(func() {
+	ui.Column().Style(stSettingsCol).Children(func() {
 		// ================================================================
 		// 1. Appearance & Theme
 		// ================================================================
-		ui.Column().Style(stPanel).Children(func() {
+		ui.Column().Style(stSettingsPanel).Children(func() {
 			ui.Row().Style(stRow12).Children(func() {
 				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
 					ui.Text("外观与主题").Style(stH2)
@@ -32,10 +34,15 @@ func (a *App) buildSettings(ctx *ui.Context) {
 		})
 
 		// ================================================================
-		// 2. Engine, Models & Upstream Sync
+		// 2. App Version & GitHub Release Update
+		// ================================================================
+		a.buildAppUpdateCard(ctx)
+
+		// ================================================================
+		// 3. Engine, Models & Upstream Sync
 		// ================================================================
 		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Column().Style(stPanel).Children(func() {
+			ui.Column().Style(stSettingsPanel).Children(func() {
 				ui.Row().Style(stRow12).Children(func() {
 					ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
 						ui.Text("引擎、模型与上游同步").Style(stH2)
@@ -172,10 +179,10 @@ func (a *App) buildSettings(ctx *ui.Context) {
 		})
 
 		// ================================================================
-		// 3. Default Synthesis Parameters (Hot-reloaded to siyin.json)
+		// 4. Default Synthesis Parameters (Hot-reloaded to siyin.json)
 		// ================================================================
 		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Column().Style(stPanel).Children(func() {
+			ui.Column().Style(stSettingsPanel).Children(func() {
 				ui.Row().Style(stRow12).Children(func() {
 					ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
 						ui.Text("默认合成参数").Style(stH2)
@@ -228,12 +235,22 @@ func (a *App) buildSettings(ctx *ui.Context) {
 		})
 
 		// ================================================================
-		// 4. Server Profiles & API Token Management
+		// 5. Server Profiles & API Token Management
 		// ================================================================
-		ui.Column().Style(stPanel).Children(func() {
-			ui.Column().Style(s.Gap(2)).Children(func() {
-				ui.Text("服务端连接与安全密钥").Style(stH2)
-				ui.Text("支持粘贴 siyin:// 连接码切换远程主机，管理员可在此查看并吊销已签发的 Bot Key。").Style(stSmall)
+		ui.Column().Style(stSettingsPanel).Children(func() {
+			ui.Row().Style(stRow12).Children(func() {
+				ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
+					ui.Text("服务端连接与安全密钥").Style(stH2)
+					ui.Text("粘贴 siyin:// 连接码或切换已保存主机；Token 默认脱敏展示，不暴露明文。").Style(stSmall)
+				})
+				ui.Button(func() string {
+					if a.showManualProfile.Get() {
+						return "收起手动配置"
+					}
+					return "手动添加 / 编辑服务端"
+				}).OnClick(func() {
+					a.showManualProfile.Update(func(v bool) bool { return !v })
+				})
 			})
 
 			ui.Row().Style(stRowGap).Children(func() {
@@ -249,22 +266,42 @@ func (a *App) buildSettings(ctx *ui.Context) {
 				})
 			})
 
-			ui.Row().Style(s.Of(stRowGap, s.Wrap(true))).Children(func() {
+			// Compact selectable saved server profile rows with masked token preview
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
 				ui.For(a.profiles, func(p config.ClientProfile) string { return p.Name }, func(p config.ClientProfile) {
-					ui.Button(p.Name).OnClick(func() { a.switchProfile(ctx, p) })
+					prof := p
+					ui.Row().Style(s.Dynamic(func() s.Attr {
+						if a.activePf.Get() == prof.Name {
+							return stProfileRowActive
+						}
+						return stProfileRowIdle
+					})).Role(ui.RoleButton).Focusable().Label("切换服务端 " + prof.Name).OnClick(func() {
+						a.switchProfile(ctx, prof)
+					}).Children(func() {
+						ui.Text(prof.Name).Style(s.Of(stBold13, s.Width(92)))
+						ui.Text(prof.BaseURL).Style(s.Of(stSmall, s.Grow(1)))
+						ui.Text(maskTokenPreview(prof.Token)).Style(stSmall)
+						ui.Show(func() bool { return a.activePf.Get() == prof.Name }, func() {
+							ui.Text("当前").Style(stAccent)
+						})
+					})
 				})
 			})
 
-			ui.Row().Style(stRowGap).Children(func() {
-				ui.TextInput(a.profName).Placeholder("名称").Style(s.Width(110))
-				ui.TextInput(a.profURL).Placeholder("服务端 URL").Style(stGrow)
-				ui.TextInput(a.profToken).Placeholder("Token").Style(stGrow)
-				ui.Button("保存并切换").OnClick(func() {
-					a.applyProfile(ctx, config.ClientProfile{
-						Name:    strings.TrimSpace(a.profName.Peek()),
-						BaseURL: strings.TrimRight(strings.TrimSpace(a.profURL.Peek()), "/"),
-						Token:   strings.TrimSpace(a.profToken.Peek()),
-						Voice:   "si",
+			// Raw manual profile form is hidden by default so plaintext tokens stay private
+			ui.Show(a.showManualProfile, func() {
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.TextInput(a.profName).Placeholder("名称").Style(s.Width(110))
+					ui.TextInput(a.profURL).Placeholder("服务端 URL").Style(stGrow)
+					ui.TextInput(a.profToken).Placeholder("Token").Style(stGrow)
+					ui.Button("保存并切换").OnClick(func() {
+						a.applyProfile(ctx, config.ClientProfile{
+							Name:    strings.TrimSpace(a.profName.Peek()),
+							BaseURL: strings.TrimRight(strings.TrimSpace(a.profURL.Peek()), "/"),
+							Token:   strings.TrimSpace(a.profToken.Peek()),
+							Voice:   "si",
+						})
+						a.showManualProfile.Set(false)
 					})
 				})
 			})
@@ -300,4 +337,277 @@ func (a *App) buildSettings(ctx *ui.Context) {
 			})
 		})
 	})
+}
+
+func (a *App) buildAppUpdateCard(ctx *ui.Context) {
+	currentVersion := func() string {
+		st := a.status.Get()
+		if v := strings.TrimSpace(st.AppVersion); v != "" {
+			return v
+		}
+		if v := strings.TrimSpace(st.AppUpdate.CurrentVersion); v != "" {
+			return v
+		}
+		return "dev"
+	}
+
+	releaseURL := func() string {
+		upd := a.status.Peek().AppUpdate
+		if u := strings.TrimSpace(upd.ReleaseURL); u != "" {
+			return u
+		}
+		repo := strings.TrimSpace(a.updateRepo.Peek())
+		if repo == "" {
+			repo = strings.TrimSpace(upd.Repo)
+		}
+		if repo != "" {
+			return "https://github.com/" + repo + "/releases"
+		}
+		return ""
+	}
+
+	ui.Column().Style(stSettingsPanel).Children(func() {
+		ui.Row().Style(stRow12).Children(func() {
+			ui.Column().Style(s.Of(s.Grow(1), s.Gap(3))).Children(func() {
+				ui.Row().Style(stRowC).Children(func() {
+					ui.Text("应用版本与 GitHub 更新").Style(stH2)
+					ui.Text(func() string { return "当前 " + currentVersion() }).Style(stSmall)
+					ui.Show(func() bool {
+						upd := a.status.Get().AppUpdate
+						return upd.HasUpdate && strings.TrimSpace(upd.LatestVersion) != ""
+					}, func() {
+						ui.Row().Style(s.Of(
+							s.Padding(2, 8), s.Radius(99), s.Gap(4), s.Align(s.Center),
+							s.Background(s.Palette.Background),
+							s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
+						)).Children(func() {
+							ui.Icon(svgUpdate).Style(s.Of(s.Width(12), s.Height(12), s.TextColor(s.Palette.Accent)))
+							ui.Text(func() string {
+								upd := a.status.Get().AppUpdate
+								if upd.Ignored {
+									return "最新 " + upd.LatestVersion + "（已忽略）"
+								}
+								return "新版本 " + upd.LatestVersion
+							}).Style(stAccent)
+						})
+					})
+				})
+				ui.Text(func() string {
+					upd := a.status.Get().AppUpdate
+					if upd.Error != "" {
+						return "检查失败：" + upd.Error
+					}
+					if upd.HasUpdate && upd.LatestVersion != "" {
+						if upd.Ignored {
+							return fmt.Sprintf("发现新版本 %s（已设为忽略提醒），可随时前往 GitHub 下载更新。", upd.LatestVersion)
+						}
+						return fmt.Sprintf("GitHub 发布页有新版本 %s 可用（当前 %s）。", upd.LatestVersion, currentVersion())
+					}
+					if upd.LatestVersion != "" {
+						return fmt.Sprintf("当前已是最新版本（GitHub 最新：%s）。", upd.LatestVersion)
+					}
+					return "温和检查 GitHub Releases 新版本，绝不强制弹窗或静默覆盖安装。"
+				}).Style(stSmall)
+			})
+
+			ui.Row().Style(stRowGap).Children(func() {
+				ui.Button(func() string {
+					if a.updateChecking.Get() {
+						return "检查中…"
+					}
+					return "检查新版本"
+				}).Disabled(a.updateChecking).OnClick(func() {
+					a.updateChecking.Set(true)
+					a.notice.Set("正在检查 GitHub 最新版本…")
+					go func() {
+						var upd api.AppUpdateStatus
+						var err error
+						if a.status.Peek().CanAdmin {
+							upd, err = a.getClient().CheckAppUpdate(context.Background())
+						} else {
+							upd, err = a.getClient().GetAppUpdate(context.Background())
+						}
+						ctx.Post(func() {
+							a.updateChecking.Set(false)
+							if err != nil {
+								a.notice.Set("检查新版本失败：" + err.Error())
+								return
+							}
+							a.applyAppUpdate(upd)
+							if upd.Error != "" {
+								a.notice.Set("检查新版本失败：" + upd.Error)
+							} else if upd.HasUpdate {
+								a.notice.Set("发现新版本 " + upd.LatestVersion + "，可前往 GitHub 下载")
+							} else {
+								a.notice.Set("当前已是最新版本 " + currentVersion())
+							}
+						})
+					}()
+				})
+
+				ui.Show(func() bool {
+					upd := a.status.Get().AppUpdate
+					return upd.HasUpdate || strings.TrimSpace(upd.ReleaseURL) != "" || strings.TrimSpace(upd.Repo) != ""
+				}, func() {
+					ui.Show(func() bool { return a.status.Get().AppUpdate.HasUpdate },
+						func() {
+							ui.PrimaryButton("前往 GitHub 下载").OnClick(func() {
+								a.openReleaseURL(ctx, releaseURL())
+							})
+						},
+						func() {
+							ui.Button("前往 GitHub 下载").OnClick(func() {
+								a.openReleaseURL(ctx, releaseURL())
+							})
+						},
+					)
+				})
+
+				ui.Show(func() bool {
+					st := a.status.Get()
+					return st.CanAdmin && st.AppUpdate.HasUpdate && !st.AppUpdate.Ignored && strings.TrimSpace(st.AppUpdate.LatestVersion) != ""
+				}, func() {
+					ui.Button("忽略此版本").OnClick(func() {
+						ver := strings.TrimSpace(a.status.Peek().AppUpdate.LatestVersion)
+						go func() {
+							upd, err := a.getClient().SetUpdateConfig(context.Background(), api.UpdateConfigRequest{
+								IgnoredVersion: &ver,
+							})
+							ctx.Post(func() {
+								if err != nil {
+									a.notice.Set("忽略版本失败：" + err.Error())
+									return
+								}
+								a.applyAppUpdate(upd)
+								a.notice.Set("已忽略版本 " + ver + " 的提醒")
+							})
+						}()
+					})
+				})
+
+				ui.Show(func() bool {
+					st := a.status.Get()
+					return st.CanAdmin && st.AppUpdate.Ignored
+				}, func() {
+					ui.Button("取消忽略").OnClick(func() {
+						empty := ""
+						go func() {
+							upd, err := a.getClient().SetUpdateConfig(context.Background(), api.UpdateConfigRequest{
+								IgnoredVersion: &empty,
+							})
+							ctx.Post(func() {
+								if err != nil {
+									a.notice.Set("恢复提醒失败：" + err.Error())
+									return
+								}
+								a.applyAppUpdate(upd)
+								a.notice.Set("已恢复新版本提醒")
+							})
+						}()
+					})
+				})
+			})
+		})
+
+		// Optional release notes excerpt when an update is available
+		ui.Show(func() bool {
+			upd := a.status.Get().AppUpdate
+			return upd.HasUpdate && strings.TrimSpace(upd.ReleaseNotes) != ""
+		}, func() {
+			ui.Column().Style(stCodeBox).Children(func() {
+				ui.Text("更新摘要").Style(stSmall)
+				ui.Text(func() string {
+					return trimReleaseNotes(a.status.Get().AppUpdate.ReleaseNotes, 220)
+				}).Style(stMuted)
+			})
+		})
+
+		// Editable GitHub repository (owner/repo) for admin
+		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
+			ui.Row().Style(stRowC).Children(func() {
+				ui.Text("GitHub 仓库").Style(s.Of(stSmall, s.Width(84)))
+				ui.TextInput(a.updateRepo).Placeholder("owner/repo（例如 Arutoria2024/Siyin-Next）").Style(stGrow)
+				ui.Button("保存仓库").OnClick(func() {
+					repo := strings.TrimSpace(a.updateRepo.Peek())
+					go func() {
+						upd, err := a.getClient().SetUpdateConfig(context.Background(), api.UpdateConfigRequest{
+							Repo: &repo,
+						})
+						ctx.Post(func() {
+							if err != nil {
+								a.notice.Set("保存 GitHub 仓库失败：" + err.Error())
+								return
+							}
+							a.applyAppUpdate(upd)
+							a.notice.Set("已更新 GitHub 仓库配置：" + upd.Repo)
+						})
+					}()
+				})
+			})
+		})
+	})
+}
+
+func (a *App) applyAppUpdate(upd api.AppUpdateStatus) {
+	st := a.status.Peek()
+	st.AppUpdate = upd
+	if upd.CurrentVersion != "" && st.AppVersion == "" {
+		st.AppVersion = upd.CurrentVersion
+	}
+	a.status.Set(st)
+	if r := strings.TrimSpace(upd.Repo); r != "" {
+		a.updateRepo.Set(r)
+	}
+}
+
+func (a *App) openReleaseURL(ctx *ui.Context, rawURL string) {
+	u := strings.TrimSpace(rawURL)
+	if u == "" {
+		a.notice.Set("尚未配置 GitHub 仓库地址，请先填写并保存仓库。")
+		return
+	}
+	ctx.OpenURLThen(u, func(err error) {
+		if err != nil {
+			ctx.WriteClipboard(u)
+			a.notice.Set("已复制 GitHub 发布页链接（请粘贴到浏览器打开）：" + u)
+			return
+		}
+		a.notice.Set("已在浏览器中打开 GitHub 发布页：" + u)
+	})
+}
+
+// maskTokenPreview returns a safe non-plaintext preview of a saved profile token.
+func maskTokenPreview(tok string) string {
+	t := strings.TrimSpace(tok)
+	if t == "" {
+		return "无 Token"
+	}
+	if len(t) <= 8 {
+		return "••••••••"
+	}
+	if len(t) <= 14 {
+		return t[:4] + "••••" + t[len(t)-2:]
+	}
+	return t[:8] + "••••" + t[len(t)-4:]
+}
+
+func trimReleaseNotes(notes string, maxRunes int) string {
+	lines := strings.Split(strings.ReplaceAll(strings.TrimSpace(notes), "\r\n", "\n"), "\n")
+	var kept []string
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		kept = append(kept, ln)
+		if len(kept) >= 4 {
+			break
+		}
+	}
+	out := strings.Join(kept, "\n")
+	r := []rune(out)
+	if len(r) > maxRunes {
+		return string(r[:maxRunes]) + "…"
+	}
+	return out
 }

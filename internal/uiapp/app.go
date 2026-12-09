@@ -123,13 +123,16 @@ type App struct {
 	profiles *ui.Signal[[]config.ClientProfile]
 	activePf *ui.Signal[string]
 
-	// Connection & install forms
+	// Connection, update & install forms
 	profName             *ui.Signal[string]
 	profURL              *ui.Signal[string]
 	profToken            *ui.Signal[string]
+	showManualProfile    *ui.Signal[bool]
 	connectCode          *ui.Signal[string]
 	lanPortStr           *ui.Signal[string]
 	installMirrorOrProxy *ui.Signal[string]
+	updateRepo           *ui.Signal[string]
+	updateChecking       *ui.Signal[bool]
 }
 
 // New creates a reactive Siyin-Next Native UI App.
@@ -227,9 +230,12 @@ func New(opts Options) *App {
 		profName:             ui.NewSignal(cur.Name),
 		profURL:              ui.NewSignal(cur.BaseURL),
 		profToken:            ui.NewSignal(cur.Token),
+		showManualProfile:    ui.NewSignal(false),
 		connectCode:          ui.NewSignal(""),
 		lanPortStr:           ui.NewSignal("9890"),
 		installMirrorOrProxy: ui.NewSignal(""),
+		updateRepo:           ui.NewSignal(""),
+		updateChecking:       ui.NewSignal(false),
 	}
 }
 
@@ -246,6 +252,14 @@ func (a *App) View() {
 	})
 	ui.Watch(a.volume.Get, func(v, _ float64) {
 		audio.SetVolume(v)
+	})
+	if repo := strings.TrimSpace(a.status.Peek().AppUpdate.Repo); repo != "" && strings.TrimSpace(a.updateRepo.Peek()) == "" {
+		a.updateRepo.Set(repo)
+	}
+	ui.Watch(func() string { return a.status.Get().AppUpdate.Repo }, func(repo, _ string) {
+		if r := strings.TrimSpace(repo); r != "" && strings.TrimSpace(a.updateRepo.Peek()) == "" {
+			a.updateRepo.Set(r)
+		}
 	})
 
 	// Global keyboard shortcut: Ctrl/Cmd + Enter to start streaming listen
@@ -370,13 +384,32 @@ func (a *App) buildTopBar(ctx *ui.Context, tb ui.Reader[ui.TitleBar]) {
 
 		ui.Spacer()
 
+		// Gentle, non-intrusive new-version reminder pill (jumps straight to Settings)
+		ui.Show(func() bool {
+			upd := a.status.Get().AppUpdate
+			return upd.HasUpdate && !upd.Ignored
+		}, func() {
+			ui.Row().Style(stUpdatePill).Role(ui.RoleButton).Focusable().Label("查看新版本").OnClick(func() {
+				a.tab.Set(tabSettings)
+			}).Children(func() {
+				ui.Icon(svgUpdate).Style(s.Of(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent)))
+				ui.Text(func() string {
+					v := strings.TrimSpace(a.status.Get().AppUpdate.LatestVersion)
+					if v == "" {
+						return "发现新版本"
+					}
+					return "新版本 " + v
+				}).Style(stAccent)
+			})
+		})
+
 		// Minimal 1-click theme cycle icon button (Auto / Light / Dark)
 		ui.Row().Style(stIconBtn).Role(ui.RoleButton).Focusable().Label("切换外观主题").OnClick(func() {
 			next := (a.themeMode.Peek() + 1) % 3
 			a.themeMode.Set(next)
 		}).Children(func() {
 			ui.Show(func() bool { return ThemeMode(a.themeMode.Get()) == ThemeAuto }, func() {
-				ui.Icon(svgMonitorTheme).Style(s.Of(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted)))
+				ui.Icon(svgContrastTheme).Style(s.Of(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted)))
 			})
 			ui.Show(func() bool { return ThemeMode(a.themeMode.Get()) == ThemeLightMode }, func() {
 				ui.Icon(svgSun).Style(s.Of(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted)))
@@ -841,13 +874,13 @@ func (a *App) buildPlayerDock(ctx *ui.Context) {
 			},
 		)
 
-		ui.Column().Style(s.Of(s.Width(220), s.Gap(2))).Children(func() {
+		ui.Column().Style(s.Of(s.Width(244), s.Gap(3), s.Justify(s.Center))).Children(func() {
 			ui.Text(a.nowTitle).Style(stBold13)
 			ui.Text(a.nowSubtitle).Style(stSmall)
 		})
 
 		// Inline delicate waveform bars in player dock
-		dockWave := ui.Box().Style(s.Of(s.Grow(1), s.Height(30), s.Radius(8), s.Background(s.Palette.Background), s.Padding(4)))
+		dockWave := ui.Box().Style(s.Of(s.Grow(1), s.Height(32), s.Radius(8), s.Background(s.Palette.Background), s.Padding(4)))
 		dockWave.Draw(func(p *ui.Painter, r ui.Rect) {
 			peaks := a.waveform.Peek()
 			if len(peaks) == 0 {

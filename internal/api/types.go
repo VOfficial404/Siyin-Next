@@ -121,3 +121,24 @@ type InstallOptions struct {
 	MirrorPrefix string `json:"mirror_prefix,omitempty"` // e.g. https://ghfast.top/
 	ProxyURL     string `json:"proxy_url,omitempty"`     // e.g. http://127.0.0.1:7890
 }
+
+// AppUpdateStatus reports GitHub Release update status for Siyin-Next itself.
+type AppUpdateStatus struct {
+	CurrentVersion string `json:"current_version"`
+	LatestVersion  string `json:"latest_version,omitempty"`
+	HasUpdate      bool   `json:"has_update"`
+	Ignored        bool   `json:"ignored"`
+	IgnoredVersion string `json:"ignored_version,omitempty"`
+	Repo           string `json:"repo"`
+	ReleaseURL     string `json:"release_url,omitempty"`
+	ReleaseNotes   string `json:"release_notes,omitempty"`
+	CheckedAt      string `json:"checked_at,omitempty"`
+	Error          string `json:"error,omitempty"`
+}
+
+// UpdateConfigRequest updates GitHub Release update check settings.
+type UpdateConfigRequest struct {
+	Repo           *string `json:"repo,omitempty"`
+	IgnoredVersion *string `json:"ignored_version,omitempty"`
+	Enabled        *bool   `json:"enabled,omitempty"`
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -20,12 +21,12 @@ import (
 	"github.com/Arutoria2024/Siyin-Next/internal/gateway"
 	"github.com/Arutoria2024/Siyin-Next/internal/runtime"
 	"github.com/Arutoria2024/Siyin-Next/internal/tts"
+	"github.com/Arutoria2024/Siyin-Next/internal/update"
 	"github.com/Arutoria2024/Siyin-Next/internal/upstream"
+	"github.com/Arutoria2024/Siyin-Next/internal/version"
 	"github.com/Arutoria2024/Siyin-Next/internal/workbench"
 	mygoaudio "github.com/egoist/mygo/audio"
 )
-
-const version = "2.0.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -53,10 +54,16 @@ func main() {
 		err = cmdSetup(args)
 	case "sync":
 		err = cmdSync(args)
+	case "update":
+		err = cmdUpdate(args)
 	case "config":
 		err = cmdConfig(args)
 	case "version", "-v", "--version":
-		fmt.Printf("siyin %s\n", version)
+		if version.BuildTime != "" {
+			fmt.Printf("siyin %s (%s, %s)\n", version.Version, version.Commit, version.BuildTime)
+		} else {
+			fmt.Printf("siyin %s (%s)\n", version.Version, version.Commit)
+		}
 		return
 	case "help", "-h", "--help":
 		printUsage()
@@ -73,13 +80,13 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Print(`Siyin-Next (祀音) CLI v` + version + ` — 跨平台本地语音工作台与多协议 Bot 网关
+	fmt.Print(`Siyin-Next (祀音) CLI ` + version.Version + ` — 跨平台本地语音工作台与多协议 Bot 网关
 
 用法:
   siyin <command> [flags]
 
 核心子命令:
-  serve     启动无头语音服务端（OpenAI TTS / GPT-SoVITS v2 / 原生流式 / 作品库 / HTTP MCP）
+  serve     启动无头语音服务端（OpenAI TTS / GPT-SoVITS v2 / 原生流式 / 作品库 / HTTP MCP / Web 控制台）
   speak     合成语音到文件或直接流式播放（支持文本、-f 文件、stdin 管道）
   mcp       以 stdio JSON-RPC 模式运行 MCP 服务（供 Claude / Cursor / AI Agent 接入）
   tasks     管理作品库与队列（list / submit / show / cancel / retry / delete / export / pause）
@@ -87,13 +94,16 @@ func printUsage() {
   doctor    诊断本地推理引擎、模型、text_sidecar、Python、FFmpeg 与 GPU 环境
   setup     一键从上游 Release 下载并安装推理引擎与「祀」音色模型（或挂载已有目录）
   sync      检查并同步上游 Arutoria2024/Siyin 的音色清单、sidecar 与运行时锁定
+  update    检查 GitHub Releases 新版本并显示更新说明与升级指引
   config    管理本地/远程服务器 Profile 与分级 API Token
   version   显示版本号
 
 示例:
   siyin serve --autostart --lan
+  siyin serve --host 0.0.0.0 --port 9881 --allow-remote-admin
   siyin speak "你好，欢迎使用祀音。" -o hello.wav
   echo "Hello world" | siyin speak - --lang en --play
+  siyin update --check
   siyin mcp
 `)
 }
@@ -173,6 +183,7 @@ func cmdServe(args []string) error {
 	port := fs.Int("port", 0, "本地网关端口（默认 9881）")
 	lan := fs.Bool("lan", false, "同时开启局域网入口（强制 Token 鉴权）")
 	lanPort := fs.Int("lan-port", 0, "局域网端口（默认 9890）")
+	allowRemoteAdmin := fs.Bool("allow-remote-admin", false, "允许远程使用管理员 Token 调用管理接口（Docker/服务器模式）")
 	autostart := fs.Bool("autostart", false, "启动时自动拉起本地 text_sidecar 与 gsv_server")
 	tlsCert := fs.String("tls-cert", "", "可选 TLS 证书路径")
 	tlsKey := fs.String("tls-key", "", "可选 TLS 私钥路径")
@@ -188,15 +199,27 @@ func cmdServe(args []string) error {
 	}
 	if *host != "" {
 		cfg.Gateway.Host = *host
+	} else if envHost := strings.TrimSpace(os.Getenv("SIYIN_HOST")); envHost != "" {
+		cfg.Gateway.Host = envHost
 	}
 	if *port > 0 {
 		cfg.Gateway.Port = *port
+	} else if envPort := strings.TrimSpace(os.Getenv("SIYIN_PORT")); envPort != "" {
+		if p, perr := strconv.Atoi(envPort); perr == nil && p > 0 {
+			cfg.Gateway.Port = p
+		}
 	}
 	if *lan {
 		cfg.Network.LANEnabled = true
 	}
 	if *lanPort > 0 {
 		cfg.Network.LANPort = *lanPort
+	}
+	if *allowRemoteAdmin || isTruthyEnv("SIYIN_ALLOW_REMOTE_ADMIN") {
+		cfg.Network.AllowRemoteAdmin = true
+	}
+	if envTok := strings.TrimSpace(os.Getenv("SIYIN_ADMIN_TOKEN")); envTok != "" {
+		ensureAdminToken(cfg, envTok)
 	}
 	if *tlsCert != "" && *tlsKey != "" {
 		cfg.Network.TLSCert = *tlsCert
@@ -232,15 +255,23 @@ func cmdServe(args []string) error {
 	if cfg.Network.TLSCert != "" && cfg.Network.TLSKey != "" {
 		scheme = "https"
 	}
-	fmt.Printf("祀音 Siyin-Next 服务端已启动\n")
-	fmt.Printf("  本地网关:  %s://%s:%d\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
+	fmt.Printf("祀音 Siyin-Next %s 服务端已启动\n", version.Version)
+	fmt.Printf("  本地网关:   %s://%s:%d\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
+	fmt.Printf("  Web 控制台: %s://%s:%d/web/\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
+	if cfg.Network.AllowRemoteAdmin {
+		fmt.Printf("  远程管理:   已开启（允许远程使用管理员 Token 管理服务）\n")
+	}
 	if cfg.Network.LANEnabled {
-		fmt.Printf("  局域网口:  %s://0.0.0.0:%d（强制鉴权，管理接口仅本机）\n", scheme, cfg.Network.LANPort)
+		mode := "强制鉴权，管理接口仅本机"
+		if cfg.Network.AllowRemoteAdmin {
+			mode = "强制鉴权，已允许远程管理员 Token"
+		}
+		fmt.Printf("  局域网口:   %s://0.0.0.0:%d（%s）\n", scheme, cfg.Network.LANPort, mode)
 	}
 	fmt.Printf("  OpenAI TTS: %s://%s:%d/v1/audio/speech\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
 	fmt.Printf("  GPT-SoVITS: %s://%s:%d/tts\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
 	fmt.Printf("  HTTP MCP:   %s://%s:%d/mcp\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
-	fmt.Printf("  配置文件:  %s\n", cp)
+	fmt.Printf("  配置文件:   %s\n", cp)
 
 	if *autostart {
 		go func() {
@@ -568,6 +599,9 @@ func cmdStatus(args []string) error {
 		return nil
 	}
 	fmt.Printf("服务地址: %s\n", c.BaseURL)
+	if st.AppVersion != "" {
+		fmt.Printf("应用版本: %s\n", st.AppVersion)
+	}
 	fmt.Printf("引擎就绪: %v (启动中: %v)\n", st.EngineOK, st.Starting)
 	fmt.Printf("当前音色: %s (语速 %.2f, 采样率 %dHz)\n", st.Voice, st.Speed, st.SampleRate)
 	fmt.Printf("队列状态: paused=%v hot=%v current=%s\n", st.Paused, st.Hot, st.Current)
@@ -575,6 +609,10 @@ func cmdStatus(args []string) error {
 	if st.GPU != nil {
 		fmt.Printf("GPU 监控: %s | 显存 %d/%d MB | 负载 %d%% | 温度 %d°C\n",
 			st.GPU.Name, st.GPU.VRAMUsedMB, st.GPU.VRAMTotalMB, st.GPU.UtilPct, st.GPU.TempC)
+	}
+	if st.AppUpdate.HasUpdate && !st.AppUpdate.Ignored {
+		fmt.Printf("发现新版本: %s -> %s（运行 `siyin update` 查看详情，或访问 %s）\n",
+			st.AppUpdate.CurrentVersion, st.AppUpdate.LatestVersion, st.AppUpdate.ReleaseURL)
 	}
 	return nil
 }
@@ -705,6 +743,87 @@ func shortSHA(s string) string {
 		return s[:7]
 	}
 	return s
+}
+
+func isTruthyEnv(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func ensureAdminToken(cfg *config.Config, token string) {
+	for i := range cfg.Auth.Tokens {
+		if cfg.Auth.Tokens[i].Token == token {
+			cfg.Auth.Tokens[i].Role = config.RoleAdmin
+			cfg.Auth.Tokens[i].Revoked = false
+			cfg.Gateway.Token = token
+			return
+		}
+	}
+	rec := config.TokenRecord{
+		ID:        "env-admin",
+		Name:      "Server Admin Key (ENV)",
+		Role:      config.RoleAdmin,
+		Token:     token,
+		CreatedAt: time.Now().Unix(),
+	}
+	cfg.Auth.Tokens = append([]config.TokenRecord{rec}, cfg.Auth.Tokens...)
+	cfg.Gateway.Token = token
+}
+
+func cmdUpdate(args []string) error {
+	fs := flag.NewFlagSet("update", flag.ExitOnError)
+	_ = fs.Bool("check", true, "检查 GitHub Releases 最新版本")
+	repoFlag := fs.String("repo", "", "指定 GitHub 仓库（格式 owner/repo，默认读取配置或 Arutoria2024/Siyin-Next）")
+	appRoot := fs.String("app-root", defaultAppRoot(), "应用根目录（用于读取默认仓库配置）")
+	_ = fs.Parse(args)
+
+	updateCfg := config.UpdateConfig{
+		Enabled:            true,
+		Repo:               version.DefaultRepo,
+		CheckIntervalHours: 12,
+	}
+	if cfg, err := config.Load(defaultConfigPath(*appRoot), *appRoot); err == nil {
+		updateCfg = cfg.Update
+		updateCfg.Enabled = true
+	}
+	if strings.TrimSpace(*repoFlag) != "" {
+		validRepo, err := update.ValidateRepo(*repoFlag)
+		if err != nil {
+			return err
+		}
+		updateCfg.Repo = validRepo
+	}
+
+	chk := update.NewChecker(updateCfg, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+
+	st := chk.Check(ctx, true)
+	fmt.Printf("Siyin-Next 当前版本: %s (%s)\n", st.CurrentVersion, version.Commit)
+	fmt.Printf("检查仓库: %s\n", st.Repo)
+	if st.Error != "" {
+		fmt.Printf("检查结果: %s\n", st.Error)
+		fmt.Printf("手动查看 Releases: https://github.com/%s/releases\n", st.Repo)
+		return nil
+	}
+	fmt.Printf("最新版本: %s\n", st.LatestVersion)
+	if st.HasUpdate {
+		fmt.Println("状态: 发现新版本！")
+	} else {
+		fmt.Println("状态: 当前已是最新版本。")
+	}
+	if st.ReleaseNotes != "" {
+		fmt.Printf("\n更新说明:\n%s\n", st.ReleaseNotes)
+	}
+	if st.ReleaseURL != "" {
+		fmt.Printf("\n下载地址: %s\n", st.ReleaseURL)
+	}
+	fmt.Println("Docker 升级命令: docker compose pull && docker compose up -d")
+	return nil
 }
 
 func cmdConfig(args []string) error {

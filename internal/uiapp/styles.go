@@ -80,6 +80,34 @@ var (
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
+	stSettingsPanel = s.Of(
+		s.Width(s.Fill), s.Padding(16, 18), s.Gap(10), s.Radius(12),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	)
+	stSettingsCol = s.Of(
+		s.Width(s.Fill), s.Padding(6, 0, 16, 0), s.Gap(12),
+	)
+	stUpdatePill = s.Of(
+		s.Padding(5, 11), s.Radius(99), s.Gap(6), s.Align(s.Center),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Cursor(s.CursorPointer),
+	)
+	stProfileRowActive = s.Of(
+		s.Width(s.Fill), s.Padding(9, 12), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Background(s.Palette.SurfaceHover),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Accent),
+		s.Cursor(s.CursorPointer),
+	)
+	stProfileRowIdle = s.Of(
+		s.Width(s.Fill), s.Padding(9, 12), s.Gap(10), s.Radius(8), s.Align(s.Center),
+		s.Background(s.Palette.Background),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Cursor(s.CursorPointer),
+	)
 	stPanelFlush = s.Of(
 		s.Width(s.Fill), s.Radius(12), s.Overflow(s.Clip),
 		s.Background(s.Palette.Surface),
@@ -103,7 +131,7 @@ var (
 
 	// Slim bottom player dock (shown only on Studio/Library or during active playback)
 	stPlayerDock = s.Of(
-		s.Width(s.Fill), s.Height(56), s.Padding(0, 24), s.Gap(14), s.Align(s.Center),
+		s.Width(s.Fill), s.Height(60), s.Padding(0, 24), s.Gap(16), s.Align(s.Center),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
 	)
