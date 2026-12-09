@@ -13,14 +13,14 @@
 
 1. **C/S 解耦 + 桌面本地托管，覆盖五端与浏览器**
    - 客户端使用 **MyGo 纯 Go Native UI（GPU 绘制、零 WebView、无 CGO）** 编写，自适应桌面宽屏（侧边栏 + 系统托盘、平台原生 CJK 字体、自动亮暗主题）与移动端窄屏（底部导航栏），同源编译支持 **Windows / macOS / Linux / Android / iOS / WebAssembly**。
-   - Windows 桌面端通过纯 Go 脚本 `scripts/gen_ico_from_logo.go` 从官方 Logo 生成 7 尺寸（`16`–`256px`）高可见度任务栏图标，桌面端与 Web 端均提供非侵入式 **GitHub Release 新版本轻提醒**（顶栏胶囊 + 设置页更新卡片，支持自定义仓库与忽略版本）。
+   - Windows 桌面端通过纯 Go 脚本 `scripts/gen_ico_from_logo.go` 从官方 Logo 生成 7 尺寸（`16`–`256px`）高可见度任务栏图标，桌面端与 Web 端均提供非侵入式 **GitHub Release 新版本轻提醒**（顶栏胶囊 + 设置页更新卡片，固定绑定官方仓库 `Arutoria2024/Siyin-Next`，支持忽略指定版本）。
    - 音频播放采用 MyGo 内置跨平台 `mygo/audio`，支持实时流式 PCM 试听、作品回放与原生保存对话框导出。
    - 桌面端自动内嵌/托管本地服务端与推理进程，支持 Windows 单实例防多开（自动唤起已有窗口）；默认数据目录遵循系统 AppData 规范（Windows `%LocalAppData%\Siyin-Next`、macOS `~/Library/Application Support/Siyin-Next`、Linux `~/.local/share/siyin-next`），在可执行文件同级放置 `portable.flag` 可切换便携模式（`<exeDir>/data`），亦可通过 `SIYIN_APP_ROOT` 覆盖。
    - 内置一键下载运行时并支持自定义镜像前缀 / HTTP 代理加速（如 `https://ghfast.top/`、`http://127.0.0.1:7890`），Bot 向导集成 Windows 防火墙一键放行局域网规则（附可复制管理员 PowerShell 命令回退）。
 2. **Go 统一重写控制面 + 零依赖内嵌 Web 控制台 + 单文件跨平台 CLI (`siyin`)**
    - 网关、SQLite 作品库、进程托管、双模 MCP、版本更新检测（`internal/version` + `internal/update`）与 CLI 统一为纯 Go 代码（仅保留 `gsv.cpp` C++ 引擎与 Python `sidecar/` 文本前端）。
    - 内嵌零外部 CDN 依赖的 **Server Web Control Panel（`/web/`）**，支持语音合成、作品库播放/导出、Bot 接入向导、GPU 监控、Token 管理与 GitHub 更新检查；浏览器访问根路径 `/` 自动跳转 `/web/`，API 客户端保持 JSON 发现响应不变。
-   - 提供完整 CLI：`siyin serve / setup / speak / mcp / tasks / status / doctor / sync / update / config`，支持管道输入、终端实时流式播放与服务器 Docker/NVIDIA GPU 一键部署。
+   - 提供完整 CLI：`siyin serve / setup / speak / mcp / tasks / status / doctor / sync / update / config`，支持管道输入、终端实时流式播放、**无 GPU 自动回退 CPU 推理**（`--device auto|cpu|vulkan|cuda` / `SIYIN_DEVICE`，内置 10 分钟 CPU 合成超时兜底）与服务器 Docker / Cloud PC / Google Colab GPU 一键部署。
 3. **全面兼容 AI Bot 与 Agent 生态（AstrBot / Muse / Grok Bot / Claude / Cursor）**
    - **OpenAI TTS 兼容**：`POST /v1/audio/speech`（`mp3`/`opus`/`wav`/`pcm`/`flac`/`aac`，自动映射 `alloy` 等占位音色到 `si`）与 `GET /v1/models`。
    - **GPT-SoVITS API v2 兼容**：`GET/POST /tts`。
@@ -127,6 +127,13 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 
 完整无头 Linux、`systemd`、HTTPS 反向代理（Caddy / Nginx / Cloudflare Tunnel / Tailscale Funnel）与升级指南见 **[docs/docker-server.md](docs/docker-server.md)**。
 
+### 5. 无 GPU 云电脑（Grok Bot 24/7 本机 CPU）与 Google Colab 按需 GPU
+
+- **Grok Bot 云电脑 / 纯 CPU VPS（24/7 零隧道，推荐长期 Bot）**：`siyin serve` 默认 `--device auto`，在无独立 GPU 时自动检测并回退 `cpu` 后端（配合 `OMP_NUM_THREADS` 与 10 分钟慢速推理超时兜底）。运行 [`scripts/setup-cloud-cpu.sh`](scripts/setup-cloud-cpu.sh) 即可免 `sudo` 完成安装、启动 `127.0.0.1:9881` 服务并自动签发只读 Bot Token（现成模板见 [`integrations/grok-bot/SKILL-local-cpu.md`](integrations/grok-bot/SKILL-local-cpu.md)）。
+- **Google Colab / 按需云端 GPU（<1s 极速推理，适合临时调试与短时体验）**：打开 [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) 或在 Kaggle / AutoDL / RunPod 运行 [`scripts/deploy-colab-gpu.sh`](scripts/deploy-colab-gpu.sh)，支持 Google Drive 缓存 + 本地 SSD 暂存与 Cloudflare Tunnel 临时 HTTPS 入口（注意 Colab 闲置/超时会回收实例，24/7 Bot 请优先选用本机 CPU 或常驻服务器）。
+
+完整部署选型与硬件权衡见 **[docs/cloud-and-cpu.md](docs/cloud-and-cpu.md)**。
+
 ---
 
 ## 🤖 Bot 与 Agent 接入模板
@@ -189,7 +196,7 @@ go test -count=1 ./...
 - `internal/auth`：多 Token 角色分级、吊销、`X-Forwarded-For` 可信代理防伪造
 - `internal/client`：`siyin://` 连接码编解码、`LivePCMDecoder` 流式播放、Bot 连通性检测与更新检查 API
 - `internal/config`：原版 `config.json` 迁移、`@APP_ROOT@` 解析、跨平台 AppData/`portable.flag`/`sidecar/` 定位、`AllowRemoteAdmin`/`UpdateConfig` 默认与兼容、本地 Token 自动同步与端口冲突校验
-- `internal/gateway`：OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`、原生流式、局域网越权拦截（403）与 `AllowRemoteAdmin` 开关、`/web/` 内嵌控制台路由、`/api/v1/update` 更新接口、防火墙/镜像参数管理接口、HTTP MCP 与 SQLite 作品库全流程
+- `internal/gateway`：OpenAI `/v1/audio/speech`、GPT-SoVITS `/tts`（含 `?token=` 与社区插件扩展字段）、原生流式、局域网越权拦截（403）与 `AllowRemoteAdmin` 开关、`/web/` 内嵌控制台路由、`/api/v1/update` 固定官方更新源防篡改校验、防火墙/镜像参数管理接口、HTTP MCP（含 `return_audio=true` 音频块与 `/api/v1/mcp/audio/{id}` 下载）、全套 Bot 协议一致性测试（`bot_compat_test.go`）与 SQLite 作品库全流程
 - `internal/mcp`：stdio + Streamable HTTP 双模 JSON-RPC 生命周期、7 工具注册与 admin 权限隔离
 - `internal/runtime`：分卷 ZIP 下载、SHA-256 校验与损坏清理、HTTP Range 断点续传、镜像前缀/代理安全校验、`sidecar/` 与捆绑 FFmpeg 诊断及防火墙规则辅助
 - `internal/tts`：中英混合不断词分段、流水线有序输出与奇数字节对齐

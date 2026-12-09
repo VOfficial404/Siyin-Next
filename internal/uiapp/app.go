@@ -99,7 +99,7 @@ type App struct {
 	// Bot wizard & settings state
 	botChoice         *ui.Signal[botTarget]
 	botScopeIdx       *ui.Signal[int] // 0=local 127.0.0.1, 1=LAN/Docker, 2=Tailscale/Tunnel
-	botModeIdx        *ui.Signal[int] // 0=SKILL.md / OpenAI, 1=MCP / GPT-SoVITS
+	botModeIdx        *ui.Signal[int] // 0=OpenAI / 云电脑本机 CPU / SKILL.md, 1=GPT-SoVITS / 远端 SKILL.md / MCP, 2=远端 MCP (Grok Bot)
 	botUseCaseIdx     *ui.Signal[int] // 0=日常助手, 1=角色扮演 (RP)
 	botToken          *ui.Signal[string]
 	botTunnelURL      *ui.Signal[string]
@@ -131,7 +131,6 @@ type App struct {
 	connectCode          *ui.Signal[string]
 	lanPortStr           *ui.Signal[string]
 	installMirrorOrProxy *ui.Signal[string]
-	updateRepo           *ui.Signal[string]
 	updateChecking       *ui.Signal[bool]
 }
 
@@ -234,7 +233,6 @@ func New(opts Options) *App {
 		connectCode:          ui.NewSignal(""),
 		lanPortStr:           ui.NewSignal("9890"),
 		installMirrorOrProxy: ui.NewSignal(""),
-		updateRepo:           ui.NewSignal(""),
 		updateChecking:       ui.NewSignal(false),
 	}
 }
@@ -252,14 +250,6 @@ func (a *App) View() {
 	})
 	ui.Watch(a.volume.Get, func(v, _ float64) {
 		audio.SetVolume(v)
-	})
-	if repo := strings.TrimSpace(a.status.Peek().AppUpdate.Repo); repo != "" && strings.TrimSpace(a.updateRepo.Peek()) == "" {
-		a.updateRepo.Set(repo)
-	}
-	ui.Watch(func() string { return a.status.Get().AppUpdate.Repo }, func(repo, _ string) {
-		if r := strings.TrimSpace(repo); r != "" && strings.TrimSpace(a.updateRepo.Peek()) == "" {
-			a.updateRepo.Set(r)
-		}
 	})
 
 	// Global keyboard shortcut: Ctrl/Cmd + Enter to start streaming listen

@@ -80,12 +80,9 @@ type Checker struct {
 }
 
 // NewChecker initializes a Checker backed by the given UpdateConfig and optional persistence callback.
+// The repository is always locked to the compile-time version.Repo constant.
 func NewChecker(cfg config.UpdateConfig, onSave func(config.UpdateConfig)) *Checker {
-	if strings.TrimSpace(cfg.Repo) == "" {
-		cfg.Repo = version.DefaultRepo
-	} else {
-		cfg.Repo = strings.TrimSpace(cfg.Repo)
-	}
+	cfg.Repo = version.Repo
 	cfg.IgnoredVersion = strings.TrimSpace(cfg.IgnoredVersion)
 	if cfg.CheckIntervalHours <= 0 {
 		cfg.CheckIntervalHours = DefaultCheckHours
@@ -161,7 +158,7 @@ func (c *Checker) buildStatusLocked(errMsg string) api.AppUpdateStatus {
 		HasUpdate:      hasUpdate,
 		Ignored:        ignored,
 		IgnoredVersion: c.cfg.IgnoredVersion,
-		Repo:           c.cfg.Repo,
+		Repo:           version.Repo,
 		ReleaseURL:     c.cfg.CachedURL,
 		ReleaseNotes:   c.cfg.CachedNotes,
 		CheckedAt:      c.cfg.LastCheckedAt,
@@ -184,30 +181,13 @@ func (c *Checker) CheckAsync(ctx context.Context) {
 	}()
 }
 
-// UpdateConfig validates and applies repo / ignored_version / enabled updates, persisting via callback.
+// UpdateConfig applies ignored_version / enabled updates, persisting via callback.
+// The update repository is compile-time locked (version.Repo) and cannot be changed at runtime.
 func (c *Checker) UpdateConfig(req api.UpdateConfigRequest) (api.AppUpdateStatus, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if req.Repo != nil {
-		trimmed := strings.TrimSpace(*req.Repo)
-		if trimmed == "" {
-			trimmed = version.DefaultRepo
-		}
-		validRepo, err := ValidateRepo(trimmed)
-		if err != nil {
-			return c.buildStatusLocked(err.Error()), err
-		}
-		if validRepo != c.cfg.Repo {
-			c.cfg.Repo = validRepo
-			// Clear stale cache when switching repository.
-			c.cfg.CachedLatest = ""
-			c.cfg.CachedURL = ""
-			c.cfg.CachedNotes = ""
-			c.cfg.LastCheckedAt = ""
-			c.lastError = ""
-		}
-	}
+	c.cfg.Repo = version.Repo
 	if req.IgnoredVersion != nil {
 		c.cfg.IgnoredVersion = strings.TrimSpace(*req.IgnoredVersion)
 	}
@@ -247,7 +227,7 @@ func (c *Checker) Check(ctx context.Context, force bool) api.AppUpdateStatus {
 	}
 	now := nowFn().UTC()
 
-	repo, err := ValidateRepo(cfg.Repo)
+	repo, err := ValidateRepo(version.Repo)
 	if err != nil {
 		c.mu.Lock()
 		c.lastError = err.Error()

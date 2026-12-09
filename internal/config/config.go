@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -42,6 +41,7 @@ type EngineConfig struct {
 	TimeoutSec       int     `json:"timeout"`
 	AllowVoiceSwitch bool    `json:"allow_voice_switch"`
 	Device           string  `json:"device,omitempty"`
+	Threads          int     `json:"threads,omitempty"`
 	DitWindow        int     `json:"dit_window,omitempty"`
 	DitCfgOffT       float64 `json:"dit_cfg_off_t,omitempty"`
 }
@@ -131,9 +131,10 @@ type NetworkConfig struct {
 }
 
 // UpdateConfig configures optional GitHub Release update checks for Siyin-Next.
+// Repo is intentionally excluded from JSON persistence and always locked to version.Repo.
 type UpdateConfig struct {
 	Enabled            bool   `json:"enabled"`
-	Repo               string `json:"repo"`
+	Repo               string `json:"-"`
 	IgnoredVersion     string `json:"ignored_version,omitempty"`
 	CheckIntervalHours int    `json:"check_interval_hours"`
 	LastCheckedAt      string `json:"last_checked_at,omitempty"`
@@ -277,7 +278,7 @@ func Default(appRoot string) *Config {
 		},
 		Update: UpdateConfig{
 			Enabled:            true,
-			Repo:               version.DefaultRepo,
+			Repo:               version.Repo,
 			CheckIntervalHours: 12,
 		},
 		TTSDefaults: TTSDefaults{
@@ -288,12 +289,49 @@ func Default(appRoot string) *Config {
 }
 
 func defaultDevice() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "metal"
-	default:
-		return "vulkan"
+	return "auto"
+}
+
+// IsValidDevice reports whether raw is a supported engine device setting:
+// "auto", "cpu", "vulkan", "cuda", "metal", or an indexed backend ("vulkan:0", "cuda:0", "0").
+func IsValidDevice(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "auto", "cpu", "vulkan", "cuda", "metal":
+		return true
 	}
+	if s == "" {
+		return false
+	}
+	// Accept numeric index ("0") or "<backend>:<index>" (e.g. "vulkan:0", "cuda:1").
+	if idx := strings.IndexByte(s, ':'); idx >= 0 {
+		prefix, suffix := s[:idx], s[idx+1:]
+		if (prefix != "vulkan" && prefix != "cuda" && prefix != "metal") || suffix == "" {
+			return false
+		}
+		for i := 0; i < len(suffix); i++ {
+			if suffix[i] < '0' || suffix[i] > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeDevice canonicalizes a configured device string, defaulting empty or
+// unrecognized values to "auto" while preserving explicit valid values.
+func NormalizeDevice(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" || !IsValidDevice(s) {
+		return "auto"
+	}
+	return s
 }
 
 // GenerateToken returns a cryptographically random URL-safe token.
@@ -502,11 +540,13 @@ func (c *Config) EnsureBootstrap() {
 // Normalize applies safe defaults to optional configuration sections without
 // breaking existing configs or overwriting explicit false flags.
 func (c *Config) Normalize() {
-	if strings.TrimSpace(c.Update.Repo) == "" {
-		c.Update.Repo = version.DefaultRepo
-	} else {
-		c.Update.Repo = strings.TrimSpace(c.Update.Repo)
+	c.Engine.Device = NormalizeDevice(c.Engine.Device)
+	if c.Engine.Threads < 0 {
+		c.Engine.Threads = 0
 	}
+	// Always lock update repository to the compile-time constant so editing
+	// siyin.json can never redirect release checks.
+	c.Update.Repo = version.Repo
 	c.Update.IgnoredVersion = strings.TrimSpace(c.Update.IgnoredVersion)
 	if c.Update.CheckIntervalHours <= 0 {
 		c.Update.CheckIntervalHours = 12

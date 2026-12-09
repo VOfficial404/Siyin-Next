@@ -12,8 +12,11 @@ var (
 	BuildTime = ""
 )
 
-// DefaultRepo is the canonical GitHub repository for Siyin-Next releases.
-const DefaultRepo = "Arutoria2024/Siyin-Next"
+// Repo is the single compile-time update repository; intentionally locked against runtime edits.
+var Repo = "Arutoria2024/Siyin-Next"
+
+// DefaultRepo is a compatibility alias reflecting Repo at startup.
+var DefaultRepo = Repo
 
 type semver struct {
 	major int

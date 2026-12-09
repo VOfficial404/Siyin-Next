@@ -13,6 +13,7 @@ import (
 
 	"github.com/Arutoria2024/Siyin-Next/internal/api"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/Arutoria2024/Siyin-Next/internal/version"
 )
 
 func TestCheckerNewerVersionAndNotesTruncation(t *testing.T) {
@@ -180,7 +181,7 @@ func TestChecker12HourCacheHitAndForceBypass(t *testing.T) {
 	}
 }
 
-func TestCheckerInvalidRepoGuard(t *testing.T) {
+func TestCheckerLockedRepoCannotBeOverridden(t *testing.T) {
 	badRepos := []string{
 		"",
 		"onlyowner",
@@ -197,10 +198,29 @@ func TestCheckerInvalidRepoGuard(t *testing.T) {
 		}
 	}
 
-	chk := NewChecker(config.UpdateConfig{Enabled: true, Repo: "Arutoria2024/Siyin-Next"}, nil)
-	bad := "https://evil.example/foo"
-	if _, err := chk.UpdateConfig(api.UpdateConfigRequest{Repo: &bad}); err == nil {
-		t.Fatal("expected UpdateConfig to reject invalid repo")
+	var requestedPath string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestedPath = r.URL.Path
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v0.4.0",
+			"html_url": "https://github.com/" + version.Repo + "/releases/tag/v0.4.0",
+		})
+	}))
+	defer ts.Close()
+
+	// Even if a tampered config passes a different repo, Checker always locks to version.Repo.
+	chk := NewChecker(config.UpdateConfig{Enabled: true, Repo: "evil/hijack"}, nil)
+	chk.SetCurrentVersion("v0.1.0")
+	chk.BaseAPIURL = ts.URL
+	chk.HTTPClient = ts.Client()
+
+	st := chk.Check(context.Background(), true)
+	if st.Repo != version.Repo {
+		t.Fatalf("expected locked repo %q, got %q", version.Repo, st.Repo)
+	}
+	wantPath := "/repos/" + version.Repo + "/releases/latest"
+	if requestedPath != wantPath {
+		t.Fatalf("expected request path %q, got %q", wantPath, requestedPath)
 	}
 }
 

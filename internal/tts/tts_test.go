@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Arutoria2024/Siyin-Next/internal/audio"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
@@ -88,5 +89,20 @@ func TestSynthesizerStreamingOrderedAndAligned(t *testing.T) {
 	snap := synth.Stats().Snapshot()
 	if snap.Requests != 1 || snap.Errors != 0 {
 		t.Fatalf("unexpected stats: %+v", snap)
+	}
+}
+
+func TestEngineClientCPUTimeoutFloor(t *testing.T) {
+	cfg := config.Default(t.TempDir())
+	cfg.Engine.TimeoutSec = 120
+	cli := NewEngineClient(cfg)
+	if cli.httpClient.Timeout < MinEngineTimeout {
+		t.Fatalf("expected timeout >= %v for CPU resilience, got %v", MinEngineTimeout, cli.httpClient.Timeout)
+	}
+
+	cfg.Engine.TimeoutSec = 900
+	cli2 := NewEngineClient(cfg)
+	if cli2.httpClient.Timeout != 900*time.Second {
+		t.Fatalf("expected explicit larger timeout 900s honored, got %v", cli2.httpClient.Timeout)
 	}
 }

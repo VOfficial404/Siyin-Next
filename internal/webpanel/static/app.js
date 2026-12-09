@@ -19,7 +19,7 @@
     },
     grok: {
       name: 'Grok Bot',
-      tagline: '云端 / 个人电脑常驻 AI 助手（SKILL.md + MCP + Tailscale）',
+      tagline: '云电脑本机 CPU（24/7 免穿透）或远端 GPU + Tailscale / MCP',
     },
     muse: {
       name: 'Meta Muse',
@@ -43,6 +43,7 @@
   ].join('\n');
 
   const ASTRBOT_RP_REGEX = '(\\*[^*]*\\*|（[^）]*）|\\([^)]*\\)|【[^】]*】|\\[[^\\]]*\\]|`[^`]*`)';
+  const CLOUD_CPU_INSTALL_CMD = 'curl -fsSL https://raw.githubusercontent.com/Arutoria2024/Siyin-Next/main/scripts/setup-cloud-cpu.sh -o /tmp/setup-cloud-cpu.sh && bash /tmp/setup-cloud-cpu.sh --all';
 
   const THEME_ICONS = {
     auto: '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M8 2a6 6 0 0 1 0 12V2Z" fill="currentColor"/></svg>',
@@ -430,8 +431,6 @@
     $('mon-admin-actions').hidden = !st.can_admin;
     $('bot-mint-key').hidden = !st.can_admin;
     $('bot-readonly-hint').hidden = !!st.can_admin;
-    $('upd-save-repo-btn').hidden = !st.can_admin;
-    $('upd-repo-input').disabled = !st.can_admin;
 
     // Subtle topbar update badge
     const upd = st.app_update || {};
@@ -832,6 +831,66 @@
     ].join('\n');
   }
 
+  function buildGrokLocalCPUSkillMarkdown(roleplay) {
+    if (roleplay) {
+      return [
+        '---',
+        'name: siyin-roleplay-voice-cpu',
+        'description: Grok Bot 云电脑本机 CPU 角色扮演语音技能（24/7 免穿透）：直连本机 127.0.0.1:9881 以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。',
+        '---',
+        '',
+        '# 祀音 (Siyin-Next) 云电脑本机 CPU 角色扮演语音技能（Grok Bot）',
+        '',
+        '本技能直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（`http://127.0.0.1:9881`），无需公网隧道或 Tailscale，24/7 常驻不掉线。',
+        '',
+        '1. **台词与动作分离**：文字回复中可保留 `*动作*`、`（神态）` 等描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。',
+        '2. **短句适配 CPU 推理速度**：CPU 模式下 5 秒语音约需 15~40 秒，单次语音台词建议控制在 15~80 字（1~2 句），并务必带上 `--max-time 180` 防止超时。',
+        '3. **按情绪微调语速 (`speed`)**：',
+        '   - 低语 / 认真 / 安慰：`0.82`',
+        '   - 日常自然对话（祀默认推荐）：`0.88`',
+        '   - 开心 / 撒娇 / 俏皮：`0.95`',
+        '4. **在云电脑本机终端合成语音并发送**：',
+        '',
+        '```bash',
+        'TOKEN="${SIYIN_API_KEY:-${SIYIN_TOKEN:-$(cat "$HOME/.local/share/siyin-next/.bot_token" 2>/dev/null || echo \'<填入云电脑启动时打印的Token>\')}}"',
+        'curl -sS --max-time 180 -X POST "http://127.0.0.1:9881/v1/audio/speech" \\',
+        '  -H "Authorization: Bearer ${TOKEN}" \\',
+        '  -H "Content-Type: application/json" \\',
+        '  -d \'{"model":"siyin-v5turbo","voice":"si","response_format":"mp3","speed":0.88,"input":"只填角色开口说的话，不要带动作括号"}\' \\',
+        '  -o /tmp/siyin_rp_voice.mp3',
+        '```',
+        '',
+        '5. 检查 `/tmp/siyin_rp_voice.mp3` 非空后直接作为语音消息发回聊天，切勿在回复中泄露 Token。',
+        '6. 若本机服务未启动，先执行 `curl -sS "http://127.0.0.1:9881/v1/health"` 或重新运行 `bash scripts/setup-cloud-cpu.sh`。',
+      ].join('\n');
+    }
+    return [
+      '---',
+      'name: siyin-voice-cpu',
+      'description: Grok Bot 云电脑本机 CPU 语音技能（24/7 免穿透）：直连本机 127.0.0.1:9881 以「祀 (si)」音色合成中文/中英混合语音消息。',
+      '---',
+      '',
+      '# 祀音 (Siyin-Next) 云电脑本机 CPU 语音技能（Grok Bot）',
+      '',
+      '本技能直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（`http://127.0.0.1:9881`），无需公网隧道或 Tailscale，24/7 常驻不掉线。',
+      '',
+      '1. 将要朗读的文本精简为自然口语（CPU 模式 5 秒语音约 15~40 秒，建议单次不超过 120 字，去掉 Markdown 符号）。',
+      '2. 在云电脑本机终端执行以下命令合成 MP3 语音文件（务必保留 `--max-time 180`）：',
+      '',
+      '```bash',
+      'TOKEN="${SIYIN_API_KEY:-${SIYIN_TOKEN:-$(cat "$HOME/.local/share/siyin-next/.bot_token" 2>/dev/null || echo \'<填入云电脑启动时打印的Token>\')}}"',
+      'curl -sS --max-time 180 -X POST "http://127.0.0.1:9881/v1/audio/speech" \\',
+      '  -H "Authorization: Bearer ${TOKEN}" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -d \'{"model":"siyin-v5turbo","voice":"si","response_format":"mp3","speed":0.88,"input":"这里填入要合成的中文或中英混合文本"}\' \\',
+      '  -o /tmp/siyin_voice.mp3',
+      '```',
+      '',
+      '3. 检查 `/tmp/siyin_voice.mp3` 文件非空后，直接作为语音消息/音频附件发回聊天。',
+      '4. 若连接失败，先执行 `curl -sS "http://127.0.0.1:9881/v1/health"` 检查云电脑本机祀音服务状态，必要时重新运行 `bash scripts/setup-cloud-cpu.sh`。',
+    ].join('\n');
+  }
+
   function buildMCPJSON(masked) {
     const base = effectiveBotBaseURL();
     const tok = masked ? maskToken(effectiveBotToken()) : effectiveBotToken();
@@ -966,7 +1025,66 @@
       return;
     }
 
-    if (t === 'grok' || t === 'muse') {
+    if (t === 'grok') {
+      const subTabs = `
+        <div class="segmented" data-bot-subseg="1">
+          <button type="button" data-sub="0" class="seg-btn ${state.botSubMode === 0 ? 'is-active' : ''}">云电脑本机 CPU</button>
+          <button type="button" data-sub="1" class="seg-btn ${state.botSubMode === 1 ? 'is-active' : ''}">远端 SKILL.md</button>
+          <button type="button" data-sub="2" class="seg-btn ${state.botSubMode === 2 ? 'is-active' : ''}">远端 MCP</button>
+        </div>`;
+
+      if (state.botSubMode === 0) {
+        const cpuSkill = buildGrokLocalCPUSkillMarkdown(rp);
+        const step2 = rp
+          ? '2. 导入下方「云电脑本机 CPU 角色扮演 SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180 与情绪语速表）：'
+          : '2. 导入下方「云电脑本机 CPU SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180）：';
+        body.innerHTML = `
+          ${subTabs}
+          <p class="muted-sm">Google Colab 会定时回收算力；24/7 常驻 Grok Bot 可直接在自己的 Linux 云电脑本机跑 CPU 模式（零穿透、免配置 Tailscale，5 秒语音约 15~40 秒；若追求 &lt;1 秒极速，请切到「远端 SKILL.md」连本机 GPU + Tailscale）。</p>
+          <div class="code-box">
+            <div class="muted-xs" style="margin-bottom:4px">1. 在 Grok Bot 云电脑终端一键安装并启动 CPU 模式（或在克隆仓库目录运行 <code>bash scripts/setup-cloud-cpu.sh --all</code>）：</div>
+            <pre class="pre-wrap">${escHtml(CLOUD_CPU_INSTALL_CMD)}</pre>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-sm" data-bot-copy="cloud-cpu-cmd">复制一键安装命令</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-bot-copy="cloud-cpu-local">复制仓库本地命令</button>
+          </div>
+          <p class="muted-sm">${escHtml(step2)}</p>
+          <div class="code-box"><pre class="pre-wrap">${escHtml(cpuSkill)}</pre></div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary btn-sm" data-bot-copy="grok-cpu-skill">${rp ? '复制本机 CPU RP SKILL.md' : '复制本机 CPU SKILL.md'}</button>
+            <button type="button" class="btn btn-sm" data-bot-download="grok-cpu-skill">${rp ? '下载 SKILL-local-cpu-roleplay.md' : '下载 SKILL-local-cpu.md'}</button>
+          </div>`;
+      } else if (state.botSubMode === 1) {
+        const mdPreview = buildSkillMarkdown('Grok Bot', rp, true);
+        const step2 = rp
+          ? '2. 导入下方「角色扮演专用 SKILL-roleplay.md」（已内置动作剥离与情绪语速映射）：'
+          : '2. 导入下方标准 Agent Skill（SKILL.md）：';
+        body.innerHTML = `
+          ${subTabs}
+          <p class="muted-sm">1. 在 Grok Bot「Settings → Computer → Tailscale」连入个人 Tailscale，或在左侧「远程隧道」填入公网 HTTPS 地址，直连本机 GPU 享受 &lt;1 秒极速合成。</p>
+          <p class="muted-sm">${escHtml(step2)}</p>
+          <div class="code-box"><pre class="pre-wrap">${escHtml(mdPreview)}</pre></div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary btn-sm" data-bot-copy="skill-md">${rp ? '复制 RP SKILL.md' : '复制 SKILL.md'}</button>
+            <button type="button" class="btn btn-sm" data-bot-download="skill-md">${rp ? '下载 SKILL-roleplay.md' : '下载 SKILL.md'}</button>
+          </div>`;
+      } else {
+        const mcpPreview = buildMCPJSON(true);
+        body.innerHTML = `
+          ${subTabs}
+          <p class="muted-sm">在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 <code>tts_speak</code> 可传 <code>format: "mp3"</code> 与 <code>return_audio: true</code> 直接获取音频块。</p>
+          ${kvRowHTML('MCP Endpoint URL', base + '/mcp', 'mcp-url')}
+          ${kvRowHTML('Authorization Header', 'Bearer ' + tokDisplay, 'mcp-auth')}
+          <div class="code-box"><pre class="pre-wrap">${escHtml(mcpPreview)}</pre></div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary btn-sm" data-bot-copy="mcp-json">复制 MCP JSON</button>
+          </div>`;
+      }
+      return;
+    }
+
+    if (t === 'muse') {
       const agentName = meta.name;
       const subTabs = `
         <div class="segmented" data-bot-subseg="1">
@@ -976,9 +1094,7 @@
 
       if (state.botSubMode === 0) {
         const mdPreview = buildSkillMarkdown(agentName, rp, true);
-        const step1 = t === 'grok'
-          ? '1. 在 Grok Bot「Settings → Computer → Tailscale」连入个人 Tailscale，或在左侧「远程隧道」填入公网 HTTPS 地址。'
-          : '1. Meta Muse 运行在云端 Secure VM，请先在左侧「远程隧道」填入公网 HTTPS 隧道地址（推荐 cloudflared）。';
+        const step1 = '1. Meta Muse 运行在云端 Secure VM，请先在左侧「远程隧道」填入公网 HTTPS 隧道地址（推荐 cloudflared）。';
         const step2 = rp
           ? '2. 导入下方「角色扮演专用 SKILL-roleplay.md」（已内置动作剥离与情绪语速映射）：'
           : '2. 导入下方标准 Agent Skill（SKILL.md）：';
@@ -1042,6 +1158,9 @@
       case 'astr-gsv-token-url': copyText(base + '/tts?token=' + tok, '带 Token URL'); break;
       case 'astr-rp-regex': copyText(ASTRBOT_RP_REGEX, 'RP 过滤正则'); break;
       case 'astr-rp-prompt': copyText(ASTRBOT_RP_PROMPT, 'RP 人设提示词'); break;
+      case 'cloud-cpu-cmd': copyText(CLOUD_CPU_INSTALL_CMD, '云电脑 CPU 一键安装命令'); break;
+      case 'cloud-cpu-local': copyText('bash scripts/setup-cloud-cpu.sh --all', 'setup-cloud-cpu.sh 命令'); break;
+      case 'grok-cpu-skill': copyText(buildGrokLocalCPUSkillMarkdown(rp), rp ? 'SKILL-local-cpu-roleplay.md' : 'SKILL-local-cpu.md'); break;
       case 'skill-md': copyText(buildSkillMarkdown(agentName, rp, false), rp ? 'SKILL-roleplay.md' : 'SKILL.md'); break;
       case 'mcp-url': copyText(base + '/mcp', 'MCP URL'); break;
       case 'mcp-auth': copyText('Bearer ' + tok, 'Authorization Header'); break;
@@ -1189,10 +1308,8 @@
     if (!st) return;
     const upd = st.app_update || {};
     const curVer = st.app_version || upd.current_version || 'v0.1.0';
-    const repoInput = $('upd-repo-input');
-    if (upd.repo && !repoInput.matches(':focus')) {
-      repoInput.value = upd.repo;
-    }
+    const lockedRepo = (upd.repo && upd.repo.trim()) ? upd.repo.trim() : 'Arutoria2024/Siyin-Next';
+    $('upd-repo-readonly').textContent = `更新源：${lockedRepo}（固定官方源）`;
 
     const summary = $('upd-summary');
     if (upd.error) {
@@ -1208,12 +1325,11 @@
     }
 
     const relLink = $('upd-release-link');
-    if (upd.release_url && /^https?:\/\//i.test(upd.release_url)) {
-      relLink.href = upd.release_url;
-      relLink.hidden = false;
-    } else {
-      relLink.hidden = true;
-    }
+    const releaseHref = (upd.release_url && /^https?:\/\//i.test(upd.release_url))
+      ? upd.release_url
+      : `https://github.com/${lockedRepo}/releases`;
+    relLink.href = releaseHref;
+    relLink.hidden = false;
 
     const ignBtn = $('upd-ignore-btn');
     if (st.can_admin && upd.has_update && upd.latest_version) {
@@ -1517,9 +1633,17 @@
       const dlBtn = e.target.closest('[data-bot-download]');
       if (dlBtn) {
         const rp = state.botUseCase === 'roleplay';
-        const agentName = BOT_TARGETS[state.botTarget].name;
-        const content = buildSkillMarkdown(agentName, rp, false);
-        const filename = rp ? 'SKILL-roleplay.md' : 'SKILL.md';
+        const kind = dlBtn.dataset.botDownload;
+        let content;
+        let filename;
+        if (kind === 'grok-cpu-skill') {
+          content = buildGrokLocalCPUSkillMarkdown(rp);
+          filename = rp ? 'SKILL-local-cpu-roleplay.md' : 'SKILL-local-cpu.md';
+        } else {
+          const agentName = BOT_TARGETS[state.botTarget].name;
+          content = buildSkillMarkdown(agentName, rp, false);
+          filename = rp ? 'SKILL-roleplay.md' : 'SKILL.md';
+        }
         downloadBlob(new Blob([content], { type: 'text/markdown;charset=utf-8' }), filename);
         showNotice('已下载 ' + filename);
       }
@@ -1570,21 +1694,6 @@
       } finally {
         btn.disabled = false;
         btn.textContent = '检查新版本';
-      }
-    });
-
-    $('upd-save-repo-btn').addEventListener('click', async () => {
-      const repo = $('upd-repo-input').value.trim();
-      try {
-        const upd = await apiJSON('/api/v1/admin/update/config', {
-          method: 'POST',
-          json: { repo },
-        });
-        if (state.status) state.status.app_update = upd;
-        renderStatus();
-        showNotice('已保存更新仓库设置');
-      } catch (e) {
-        showNotice('保存仓库失败：' + e.message);
       }
     });
 

@@ -116,7 +116,7 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-astrbot-dark.png"))
 	}
 
-	// Switch to Grok Bot + Roleplay (RP) mode
+	// Switch to Grok Bot: default 24/7 Cloud-Computer Local CPU mode + Remote SKILL.md + RP mode
 	app.botScopeIdx.Set(0)
 	if err := tt.Click("Grok Bot"); err != nil {
 		t.Fatalf("click Grok Bot tab failed: %v", err)
@@ -124,14 +124,23 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	if app.botScopeIdx.Peek() != 2 {
 		t.Fatalf("expected Grok Bot to auto-select Tunnel/Tailscale scope (2), got %d", app.botScopeIdx.Peek())
 	}
-	if !tt.HasText("复制 SKILL.md") || !tt.HasText("检测到 Tailscale：100.88.12.34") {
-		t.Fatalf("expected Grok Bot SKILL.md + Tailscale detection, got: %v", tt.Texts())
+	if !tt.HasText("云电脑本机 CPU") || !tt.HasText("复制本机 CPU SKILL.md") || !tt.HasText("检测到 Tailscale：100.88.12.34") {
+		t.Fatalf("expected Grok Bot Cloud-Computer Local CPU mode + Tailscale detection, got: %v", tt.Texts())
+	}
+	if !tt.HasText("http://127.0.0.1:9881/v1/audio/speech") || !tt.HasText("--max-time 180") || !tt.HasText("setup-cloud-cpu.sh") {
+		t.Fatalf("expected local 127.0.0.1:9881 CPU SKILL.md and setup-cloud-cpu.sh in Grok Bot CPU mode, got: %v", tt.Texts())
 	}
 	if err := tt.Click("角色扮演 (RP)"); err != nil {
 		t.Fatalf("click RP scenario toggle failed: %v", err)
 	}
+	if !tt.HasText("复制本机 CPU RP SKILL.md") || !tt.HasText("siyin-roleplay-voice-cpu") {
+		t.Fatalf("expected RP local CPU SKILL.md in RP mode, got: %v", tt.Texts())
+	}
+	if err := tt.Click("远端 SKILL.md"); err != nil {
+		t.Fatalf("click Grok Bot remote SKILL.md mode failed: %v", err)
+	}
 	if !tt.HasText("复制 RP SKILL.md") {
-		t.Fatalf("expected RP SKILL.md button in RP mode, got: %v", tt.Texts())
+		t.Fatalf("expected remote RP SKILL.md button in RP mode, got: %v", tt.Texts())
 	}
 	if snapDir != "" {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-grok-rp-dark.png"))
@@ -162,6 +171,12 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	}
 	if !tt.HasText("外观与主题") || !tt.HasText("应用版本与 GitHub 更新") || !tt.HasText("默认合成参数") || !tt.HasText("服务端连接与安全密钥") {
 		t.Fatalf("expected compact Settings sections with GitHub update card, got: %v", tt.Texts())
+	}
+	if tt.HasText("保存仓库") {
+		t.Fatalf("expected GitHub update repo to be locked (no '保存仓库' button), got: %v", tt.Texts())
+	}
+	if !tt.HasText("更新源：Arutoria2024/Siyin-Next（固定官方源）") {
+		t.Fatalf("expected locked read-only update repo text, got: %v", tt.Texts())
 	}
 	if tt.HasText("siyin_adm_demo1234567890") {
 		t.Fatalf("expected raw plaintext token hidden by default on Settings page")
@@ -472,10 +487,7 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			cfgCh <- req
 			ignored := req.IgnoredVersion != nil && *req.IgnoredVersion == "v0.3.1"
-			repo := "Arutoria2024/Siyin-Next"
-			if req.Repo != nil && *req.Repo != "" {
-				repo = *req.Repo
-			}
+			const repo = "Arutoria2024/Siyin-Next"
 			_ = json.NewEncoder(w).Encode(api.AppUpdateStatus{
 				CurrentVersion: "v0.2.0",
 				LatestVersion:  "v0.3.1",
@@ -533,7 +545,13 @@ func TestUpdatePillVisibilityAndSettingsTokenMasking(t *testing.T) {
 		t.Fatalf("expected clicking update pill to switch to tabSettings, got %v", app.tab.Peek())
 	}
 
-	// 3. Settings page hides raw plaintext token until "手动添加 / 编辑服务端" is clicked
+	// 3. Settings page locks GitHub update repo (read-only) and hides raw plaintext token by default
+	if tt.HasText("保存仓库") {
+		t.Fatalf("expected no '保存仓库' button on Settings page (update repo must be locked)")
+	}
+	if !tt.HasText("更新源：Arutoria2024/Siyin-Next（固定官方源）") {
+		t.Fatalf("expected locked read-only update repo text on Settings page, got: %v", tt.Texts())
+	}
 	if tt.HasText("siyin_adm_demo1234567890") {
 		t.Fatalf("expected Settings page to hide raw token plaintext by default")
 	}

@@ -137,8 +137,8 @@ type AppUpdateStatus struct {
 }
 
 // UpdateConfigRequest updates GitHub Release update check settings.
+// The update repository is compile-time locked (version.Repo) and cannot be modified at runtime.
 type UpdateConfigRequest struct {
-	Repo           *string `json:"repo,omitempty"`
 	IgnoredVersion *string `json:"ignored_version,omitempty"`
 	Enabled        *bool   `json:"enabled,omitempty"`
 }

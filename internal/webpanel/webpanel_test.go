@@ -121,6 +121,18 @@ func TestOfflineZeroCDNAndUIAnchors(t *testing.T) {
 		}
 	}
 
+	// GitHub update repo must be strictly locked (no editable repo input or save button).
+	forbiddenRepoEditControls := []string{
+		"upd-repo-input",
+		"upd-save-repo-btn",
+		"保存仓库",
+	}
+	for _, bad := range forbiddenRepoEditControls {
+		if strings.Contains(html, bad) || strings.Contains(js, bad) {
+			t.Fatalf("found forbidden editable update repo control %q in embedded webpanel assets", bad)
+		}
+	}
+
 	htmlAnchors := []string{
 		`id="login-form"`,
 		`id="login-token"`,
@@ -144,6 +156,8 @@ func TestOfflineZeroCDNAndUIAnchors(t *testing.T) {
 		"显存占用",
 		"GPU 负载",
 		"应用版本与 GitHub 更新",
+		`id="upd-repo-readonly"`,
+		"固定官方源",
 		"docker compose pull",
 	}
 	for _, anchor := range htmlAnchors {
@@ -181,6 +195,12 @@ func TestOfflineZeroCDNAndUIAnchors(t *testing.T) {
 		"/api/v1/admin/upstream",
 		"/api/v1/admin/params",
 		"/api/v1/admin/service/start",
+		"upd-repo-readonly",
+		"云电脑本机 CPU",
+		"setup-cloud-cpu.sh",
+		"127.0.0.1:9881",
+		"--max-time 180",
+		"SKILL-local-cpu.md",
 		"SKILL-roleplay.md",
 	}
 	for _, anchor := range jsAnchors {

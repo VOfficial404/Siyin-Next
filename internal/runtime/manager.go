@@ -35,13 +35,153 @@ type HostMetrics struct {
 // Manager supervises the local inference processes (text_sidecar + gsv_server)
 // safely by PID ownership—never killing unrelated processes by image name.
 type Manager struct {
-	mu        sync.Mutex
-	cfg       *config.Config
-	children  map[string]*exec.Cmd
-	starting  bool
-	gpuCache  *GPUInfo
-	gpuCached time.Time
-	http      *http.Client
+	mu             sync.Mutex
+	cfg            *config.Config
+	children       map[string]*exec.Cmd
+	starting       bool
+	resolvedDevice string
+	gpuCache       *GPUInfo
+	gpuCached      time.Time
+	http           *http.Client
+}
+
+var (
+	nvidiaGPUProbeFn = func() bool { return probeNvidiaSMI() != nil }
+	vulkanGPUProbeFn = probeVulkanHardwareGPU
+	currentGOOS      = func() string { return goruntime.GOOS }
+	currentGOARCH    = func() string { return goruntime.GOARCH }
+)
+
+// ResolveDevice selects the actual gsv_server --device backend for a requested
+// setting ("auto", "cpu", "vulkan", "cuda", "metal", or indexed forms).
+// Explicit non-auto requests are always honored; "" / "auto" probes GPU hardware
+// cleanly and falls back to "cpu" when no GPU is detected.
+func ResolveDevice(requested string) string {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	if req != "" && req != "auto" {
+		return req
+	}
+	switch currentGOOS() {
+	case "darwin":
+		if currentGOARCH() == "arm64" {
+			return "metal"
+		}
+		return "cpu"
+	case "windows":
+		if nvidiaGPUProbeFn() || vulkanGPUProbeFn() {
+			return "vulkan"
+		}
+		return "cpu"
+	default: // linux and other unix hosts
+		if nvidiaGPUProbeFn() {
+			return "cuda"
+		}
+		if vulkanGPUProbeFn() {
+			return "vulkan"
+		}
+		return "cpu"
+	}
+}
+
+func probeVulkanHardwareGPU() bool {
+	bin, err := exec.LookPath("vulkaninfo")
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--summary")
+	configureHidden(cmd)
+	raw, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	out := strings.ToUpper(string(raw))
+	return strings.Contains(out, "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU") ||
+		strings.Contains(out, "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU")
+}
+
+func parseListDevicesOutput(raw string) (string, bool) {
+	if !strings.Contains(raw, "ggml devices") && !strings.Contains(raw, "CPU") {
+		return "", false
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		fields := strings.Fields(line)
+		hasGPUCol := false
+		for _, f := range fields {
+			if f == "GPU" {
+				hasGPUCol = true
+				break
+			}
+		}
+		if !hasGPUCol {
+			continue
+		}
+		low := strings.ToLower(line)
+		if strings.Contains(low, "llvmpipe") || strings.Contains(low, "lavapipe") ||
+			strings.Contains(low, "swiftshader") || strings.Contains(low, "microsoft basic render") {
+			continue
+		}
+		switch {
+		case strings.Contains(low, "cuda"):
+			return "cuda", true
+		case strings.Contains(low, "vulkan"):
+			return "vulkan", true
+		case strings.Contains(low, "metal"):
+			return "metal", true
+		}
+	}
+	return "cpu", true
+}
+
+func probeEngineBinaryDevice(engineBin string) (string, bool) {
+	if engineBin == "" {
+		return "", false
+	}
+	if _, err := os.Stat(engineBin); err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, engineBin, "--list-devices")
+	configureHidden(cmd)
+	raw, err := cmd.CombinedOutput()
+	if err != nil && len(raw) == 0 {
+		return "", false
+	}
+	return parseListDevicesOutput(string(raw))
+}
+
+// ResolveEngineDevice resolves the effective gsv_server device for this Manager,
+// preferring explicit config, then probing `gsv_server --list-devices` when the
+// binary is installed, and falling back to ResolveDevice().
+func (m *Manager) ResolveEngineDevice() string {
+	m.mu.Lock()
+	cfg := m.cfg
+	m.mu.Unlock()
+	if cfg == nil {
+		return ResolveDevice("auto")
+	}
+	req := strings.ToLower(strings.TrimSpace(cfg.Engine.Device))
+	if req != "" && req != "auto" {
+		return req
+	}
+	engineBin, _, _, _ := m.resolvePaths(cfg)
+	if dev, ok := probeEngineBinaryDevice(engineBin); ok {
+		return dev
+	}
+	return ResolveDevice(req)
+}
+
+// ResolvedDevice returns the last resolved device used by Start, or resolves on demand.
+func (m *Manager) ResolvedDevice() string {
+	m.mu.Lock()
+	d := m.resolvedDevice
+	m.mu.Unlock()
+	if d != "" {
+		return d
+	}
+	return m.ResolveEngineDevice()
 }
 
 // NewManager creates a local inference process supervisor.
@@ -119,7 +259,7 @@ func (m *Manager) resolvePaths(cfg *config.Config) (engineBin, modelsDir, sideca
 	return
 }
 
-func (m *Manager) childEnv(cfg *config.Config, modelsDir string) []string {
+func (m *Manager) childEnv(cfg *config.Config, modelsDir, resolvedDevice string) []string {
 	env := os.Environ()
 	add := map[string]string{
 		"GGML_VK_DISABLE_COOPMAT2": "1",
@@ -128,6 +268,17 @@ func (m *Manager) childEnv(cfg *config.Config, modelsDir string) []string {
 		"GSV_BERT_DIR":             filepath.Join(modelsDir, "frontend", "bert_tokenizer"),
 		"GSV_FAST_LANGDETECT":      filepath.Join(modelsDir, "frontend", "fast_langdetect"),
 		"NLTK_DATA":                filepath.Join(modelsDir, "nltk_data"),
+	}
+	if resolvedDevice == "cpu" {
+		threads := cfg.Engine.Threads
+		if threads <= 0 {
+			threads = goruntime.NumCPU()
+		}
+		if threads > 0 {
+			ts := strconv.Itoa(threads)
+			add["OMP_NUM_THREADS"] = ts
+			add["GGML_NUM_THREADS"] = ts
+		}
 	}
 	for k, v := range add {
 		env = append(env, k+"="+v)
@@ -187,9 +338,25 @@ func (m *Manager) Start(ctx context.Context) error {
 	}()
 
 	engineBin, modelsDir, sidecarScript, pythonBin := m.resolvePaths(cfg)
+	resolvedDevice := m.ResolveEngineDevice()
+	m.mu.Lock()
+	m.resolvedDevice = resolvedDevice
+	m.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "[runtime] 推理设备: configured=%s -> resolved=%s (threads=%d)\n",
+		config.NormalizeDevice(cfg.Engine.Device), resolvedDevice, cfg.Engine.Threads)
+
 	logDir := filepath.Join(cfg.DataDir(), "logs")
 	_ = os.MkdirAll(logDir, 0o755)
-	env := m.childEnv(cfg, modelsDir)
+	env := m.childEnv(cfg, modelsDir, resolvedDevice)
+
+	sidecarTimeout := 45 * time.Second
+	engineTimeout := 90 * time.Second
+	voiceLoadTimeout := 240 * time.Second
+	if resolvedDevice == "cpu" {
+		sidecarTimeout = 90 * time.Second
+		engineTimeout = 180 * time.Second
+		voiceLoadTimeout = 300 * time.Second
+	}
 
 	// 1. Start text_sidecar if port is free.
 	if !portOpen(cfg.Engine.SidecarHost, cfg.Engine.SidecarPort) {
@@ -209,7 +376,7 @@ func (m *Manager) Start(ctx context.Context) error {
 			return fmt.Errorf("start sidecar: %w", err)
 		}
 		sidecarURL := fmt.Sprintf("http://%s:%d/health", cfg.Engine.SidecarHost, cfg.Engine.SidecarPort)
-		if !m.waitHealth(ctx, sidecarURL, 45*time.Second) {
+		if !m.waitHealth(ctx, sidecarURL, sidecarTimeout) {
 			return fmt.Errorf("text_sidecar 启动超时 (%s)", sidecarURL)
 		}
 	}
@@ -221,17 +388,20 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 		args := []string{
 			"--models", modelsDir,
-			"--device", cfg.Engine.Device,
+			"--device", resolvedDevice,
 			"--port", strconv.Itoa(cfg.Engine.Port),
 			"--sidecar", fmt.Sprintf("%s:%d", cfg.Engine.SidecarHost, cfg.Engine.SidecarPort),
 			"--allow-path", cfg.AppRoot,
+		}
+		if cfg.Engine.Threads > 0 {
+			args = append(args, "--threads", strconv.Itoa(cfg.Engine.Threads))
 		}
 		if err := m.spawn("engine", engineBin, args, cfg.AppRoot, env, filepath.Join(logDir, "engine.log")); err != nil {
 			return fmt.Errorf("start engine: %w", err)
 		}
 		engineURL := fmt.Sprintf("http://%s:%d/health", cfg.Engine.Host, cfg.Engine.Port)
-		if !m.waitHealth(ctx, engineURL, 90*time.Second) {
-			return fmt.Errorf("gsv_server 启动超时 (%s)", engineURL)
+		if !m.waitHealth(ctx, engineURL, engineTimeout) {
+			return fmt.Errorf("gsv_server 启动超时 (%s, device=%s)", engineURL, resolvedDevice)
 		}
 	}
 
@@ -240,7 +410,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	if voice == "" {
 		voice = "si"
 	}
-	loadClient := &http.Client{Timeout: 240 * time.Second}
+	loadClient := &http.Client{Timeout: voiceLoadTimeout}
 	healthURL := fmt.Sprintf("http://%s:%d/health", cfg.Engine.Host, cfg.Engine.Port)
 	if resp, err := m.http.Get(healthURL); err == nil {
 		var h map[string]any
@@ -407,6 +577,17 @@ func (m *Manager) Doctor() []DiagnosticItem {
 	} else {
 		items = append(items, DiagnosticItem{Name: "FFmpeg", OK: false, Detail: "未找到（WAV/PCM 可用，但 MP3/Opus 导出与后处理不可用）"})
 	}
+	reqDev := config.NormalizeDevice(cfg.Engine.Device)
+	resolvedDev := m.ResolveEngineDevice()
+	devDetail := fmt.Sprintf("配置: %s -> 实际后端: %s (CPU 核心: %d)", reqDev, resolvedDev, goruntime.NumCPU())
+	if cfg.Engine.Threads > 0 {
+		devDetail += fmt.Sprintf("，线程限制: %d", cfg.Engine.Threads)
+	}
+	items = append(items, DiagnosticItem{
+		Name:   "推理设备 (Device)",
+		OK:     true,
+		Detail: devDetail,
+	})
 	if gpu := m.QueryGPU(); gpu != nil {
 		items = append(items, DiagnosticItem{
 			Name:   "GPU (NVIDIA)",
@@ -417,7 +598,7 @@ func (m *Manager) Doctor() []DiagnosticItem {
 		items = append(items, DiagnosticItem{
 			Name:   "GPU 监控",
 			OK:     true,
-			Detail: fmt.Sprintf("未检测到 nvidia-smi（%s/%s 可使用 Vulkan/Metal/CPU 后端）", goruntime.GOOS, goruntime.GOARCH),
+			Detail: fmt.Sprintf("未检测到 nvidia-smi（%s/%s 当前将使用 %s 后端）", goruntime.GOOS, goruntime.GOARCH, resolvedDev),
 		})
 	}
 	return items

@@ -9,6 +9,7 @@ import (
 	"github.com/Arutoria2024/Siyin-Next/internal/api"
 	"github.com/Arutoria2024/Siyin-Next/internal/client"
 	"github.com/Arutoria2024/Siyin-Next/internal/config"
+	"github.com/Arutoria2024/Siyin-Next/internal/version"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -351,19 +352,25 @@ func (a *App) buildAppUpdateCard(ctx *ui.Context) {
 		return "dev"
 	}
 
+	lockedRepo := func(peek bool) string {
+		var upd api.AppUpdateStatus
+		if peek {
+			upd = a.status.Peek().AppUpdate
+		} else {
+			upd = a.status.Get().AppUpdate
+		}
+		if r := strings.TrimSpace(upd.Repo); r != "" {
+			return r
+		}
+		return version.Repo
+	}
+
 	releaseURL := func() string {
 		upd := a.status.Peek().AppUpdate
 		if u := strings.TrimSpace(upd.ReleaseURL); u != "" {
 			return u
 		}
-		repo := strings.TrimSpace(a.updateRepo.Peek())
-		if repo == "" {
-			repo = strings.TrimSpace(upd.Repo)
-		}
-		if repo != "" {
-			return "https://github.com/" + repo + "/releases"
-		}
-		return ""
+		return "https://github.com/" + lockedRepo(true) + "/releases"
 	}
 
 	ui.Column().Style(stSettingsPanel).Children(func() {
@@ -447,7 +454,7 @@ func (a *App) buildAppUpdateCard(ctx *ui.Context) {
 
 				ui.Show(func() bool {
 					upd := a.status.Get().AppUpdate
-					return upd.HasUpdate || strings.TrimSpace(upd.ReleaseURL) != "" || strings.TrimSpace(upd.Repo) != ""
+					return upd.HasUpdate || strings.TrimSpace(upd.ReleaseURL) != "" || lockedRepo(false) != ""
 				}, func() {
 					ui.Show(func() bool { return a.status.Get().AppUpdate.HasUpdate },
 						func() {
@@ -522,29 +529,10 @@ func (a *App) buildAppUpdateCard(ctx *ui.Context) {
 			})
 		})
 
-		// Editable GitHub repository (owner/repo) for admin
-		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Row().Style(stRowC).Children(func() {
-				ui.Text("GitHub 仓库").Style(s.Of(stSmall, s.Width(84)))
-				ui.TextInput(a.updateRepo).Placeholder("owner/repo（例如 Arutoria2024/Siyin-Next）").Style(stGrow)
-				ui.Button("保存仓库").OnClick(func() {
-					repo := strings.TrimSpace(a.updateRepo.Peek())
-					go func() {
-						upd, err := a.getClient().SetUpdateConfig(context.Background(), api.UpdateConfigRequest{
-							Repo: &repo,
-						})
-						ctx.Post(func() {
-							if err != nil {
-								a.notice.Set("保存 GitHub 仓库失败：" + err.Error())
-								return
-							}
-							a.applyAppUpdate(upd)
-							a.notice.Set("已更新 GitHub 仓库配置：" + upd.Repo)
-						})
-					}()
-				})
-			})
-		})
+		// Locked official GitHub repository (strictly read-only)
+		ui.Text(func() string {
+			return "更新源：" + lockedRepo(false) + "（固定官方源）"
+		}).Style(stSmall)
 	})
 }
 
@@ -555,15 +543,12 @@ func (a *App) applyAppUpdate(upd api.AppUpdateStatus) {
 		st.AppVersion = upd.CurrentVersion
 	}
 	a.status.Set(st)
-	if r := strings.TrimSpace(upd.Repo); r != "" {
-		a.updateRepo.Set(r)
-	}
 }
 
 func (a *App) openReleaseURL(ctx *ui.Context, rawURL string) {
 	u := strings.TrimSpace(rawURL)
 	if u == "" {
-		a.notice.Set("尚未配置 GitHub 仓库地址，请先填写并保存仓库。")
+		a.notice.Set("暂未获取到 GitHub 发布页地址。")
 		return
 	}
 	ctx.OpenURLThen(u, func(err error) {

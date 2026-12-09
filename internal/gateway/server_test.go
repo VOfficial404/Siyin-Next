@@ -386,13 +386,62 @@ func TestUpdateEndpointsAndStatusFields(t *testing.T) {
 		t.Fatalf("expected Ignored=true after config update: %+v", updated)
 	}
 
-	// 5. Invalid repo rejected with 400
-	reqBad := httptest.NewRequest(http.MethodPost, "/api/v1/admin/update/config", strings.NewReader(`{"repo":"https://bad/repo"}`))
-	reqBad.RemoteAddr = "127.0.0.1:1234"
-	reqBad.Header.Set("Authorization", "Bearer adm-token")
-	recBad := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(recBad, reqBad)
-	if recBad.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid repo, got %d", recBad.Code)
+	// 5. Attempting to mutate repo is ignored; repo remains locked to version.Repo while ignored_version still applies.
+	reqLock := httptest.NewRequest(http.MethodPost, "/api/v1/admin/update/config", strings.NewReader(`{"repo":"evil/fake","ignored_version":"v8.8.8"}`))
+	reqLock.RemoteAddr = "127.0.0.1:1234"
+	reqLock.Header.Set("Authorization", "Bearer adm-token")
+	recLock := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recLock, reqLock)
+	if recLock.Code != http.StatusOK {
+		t.Fatalf("expected 200 ignoring locked repo field, got %d %s", recLock.Code, recLock.Body.String())
+	}
+	var locked api.AppUpdateStatus
+	_ = json.Unmarshal(recLock.Body.Bytes(), &locked)
+	if locked.Repo != version.Repo {
+		t.Fatalf("expected locked repo %q, got %q", version.Repo, locked.Repo)
+	}
+	if locked.IgnoredVersion != "v8.8.8" {
+		t.Fatalf("expected ignored_version updated to v8.8.8, got %q", locked.IgnoredVersion)
+	}
+}
+
+func TestGPTSoVITSv2PostIgnoresExtraPluginFields(t *testing.T) {
+	srv, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	payload := `{
+		"text": "你好，我是祀。",
+		"text_lang": "ZH",
+		"ref_audio_path": "/some/unused/ref.wav",
+		"prompt_text": "unused prompt",
+		"prompt_lang": "zh",
+		"text_split_method": "cut5",
+		"batch_size": 1,
+		"speed_factor": 0.9,
+		"streaming_mode": false,
+		"top_k": 5,
+		"top_p": 1.0,
+		"temperature": 1.0,
+		"media_type": "wav",
+		"postprocess": false
+	}`
+	req := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(payload))
+	req.RemoteAddr = "192.168.1.50:55555"
+	req.Header.Set("Authorization", "Bearer bot-token")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !bytes.HasPrefix(rec.Body.Bytes(), []byte("RIFF")) {
+		t.Fatalf("POST /tts with extra astrbot_plugin_GPT_SoVITS fields failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Raw media_type maps cleanly to PCM.
+	reqRaw := httptest.NewRequest(http.MethodPost, "/tts", strings.NewReader(`{"text":"hello","text_lang":"en","media_type":"raw","postprocess":false}`))
+	reqRaw.RemoteAddr = "192.168.1.50:55556"
+	reqRaw.Header.Set("Authorization", "Bearer bot-token")
+	recRaw := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(recRaw, reqRaw)
+	if recRaw.Code != http.StatusOK || recRaw.Header().Get("Content-Type") != "audio/pcm" || recRaw.Body.Len() == 0 {
+		t.Fatalf("POST /tts media_type=raw failed: %d ct=%s len=%d", recRaw.Code, recRaw.Header().Get("Content-Type"), recRaw.Body.Len())
 	}
 }

@@ -184,6 +184,7 @@ func cmdServe(args []string) error {
 	lan := fs.Bool("lan", false, "同时开启局域网入口（强制 Token 鉴权）")
 	lanPort := fs.Int("lan-port", 0, "局域网端口（默认 9890）")
 	allowRemoteAdmin := fs.Bool("allow-remote-admin", false, "允许远程使用管理员 Token 调用管理接口（Docker/服务器模式）")
+	device := fs.String("device", "", "推理设备: auto|cpu|vulkan|cuda（也可通过 SIYIN_DEVICE 环境变量指定）")
 	autostart := fs.Bool("autostart", false, "启动时自动拉起本地 text_sidecar 与 gsv_server")
 	tlsCert := fs.String("tls-cert", "", "可选 TLS 证书路径")
 	tlsKey := fs.String("tls-key", "", "可选 TLS 私钥路径")
@@ -217,6 +218,19 @@ func cmdServe(args []string) error {
 	}
 	if *allowRemoteAdmin || isTruthyEnv("SIYIN_ALLOW_REMOTE_ADMIN") {
 		cfg.Network.AllowRemoteAdmin = true
+	}
+	devOverride := strings.TrimSpace(*device)
+	if devOverride == "" {
+		devOverride = strings.TrimSpace(os.Getenv("SIYIN_DEVICE"))
+	}
+	if devOverride == "" {
+		devOverride = strings.TrimSpace(os.Getenv("SIYIN_ENGINE_DEVICE"))
+	}
+	if devOverride != "" {
+		if !config.IsValidDevice(devOverride) {
+			return fmt.Errorf("无效的 --device / SIYIN_DEVICE 值 %q（支持 auto|cpu|vulkan|cuda|metal）", devOverride)
+		}
+		cfg.Engine.Device = strings.ToLower(devOverride)
 	}
 	if envTok := strings.TrimSpace(os.Getenv("SIYIN_ADMIN_TOKEN")); envTok != "" {
 		ensureAdminToken(cfg, envTok)
@@ -271,6 +285,7 @@ func cmdServe(args []string) error {
 	fmt.Printf("  OpenAI TTS: %s://%s:%d/v1/audio/speech\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
 	fmt.Printf("  GPT-SoVITS: %s://%s:%d/tts\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
 	fmt.Printf("  HTTP MCP:   %s://%s:%d/mcp\n", scheme, cfg.Gateway.Host, cfg.Gateway.Port)
+	fmt.Printf("  推理设备:   %s (实际: %s)\n", cfg.Engine.Device, mgr.ResolveEngineDevice())
 	fmt.Printf("  配置文件:   %s\n", cp)
 
 	if *autostart {
@@ -777,26 +792,20 @@ func ensureAdminToken(cfg *config.Config, token string) {
 func cmdUpdate(args []string) error {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
 	_ = fs.Bool("check", true, "检查 GitHub Releases 最新版本")
-	repoFlag := fs.String("repo", "", "指定 GitHub 仓库（格式 owner/repo，默认读取配置或 Arutoria2024/Siyin-Next）")
-	appRoot := fs.String("app-root", defaultAppRoot(), "应用根目录（用于读取默认仓库配置）")
+	appRoot := fs.String("app-root", defaultAppRoot(), "应用根目录（用于读取本地配置）")
 	_ = fs.Parse(args)
 
 	updateCfg := config.UpdateConfig{
 		Enabled:            true,
-		Repo:               version.DefaultRepo,
+		Repo:               version.Repo,
 		CheckIntervalHours: 12,
 	}
 	if cfg, err := config.Load(defaultConfigPath(*appRoot), *appRoot); err == nil {
 		updateCfg = cfg.Update
 		updateCfg.Enabled = true
 	}
-	if strings.TrimSpace(*repoFlag) != "" {
-		validRepo, err := update.ValidateRepo(*repoFlag)
-		if err != nil {
-			return err
-		}
-		updateCfg.Repo = validRepo
-	}
+	// Always lock update repository to the compile-time constant.
+	updateCfg.Repo = version.Repo
 
 	chk := update.NewChecker(updateCfg, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)

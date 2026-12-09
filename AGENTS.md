@@ -17,24 +17,24 @@
 
 | 路径 | 职责 | 依赖约束 |
 |---|---|---|
-| `internal/version/` | 构建版本元数据（`Version`/`Commit`/`BuildTime`/`DefaultRepo`）与 `CompareSemver` | 纯 Go 标准库（WASM 安全） |
+| `internal/version/` | 构建版本元数据（`Version`/`Commit`/`BuildTime`/编译期锁定官方仓库 `Repo`）与 `CompareSemver` | 纯 Go 标准库（WASM 安全） |
 | `internal/api/` | 共享零依赖 DTO（Task / GPU / Upstream / `AppUpdateStatus` / `UpdateConfigRequest`） | **严禁**引入第三方依赖或 SQLite |
 | `internal/config/` | 配置加载、旧版迁移、`@APP_ROOT@` 展开、OS AppData / `portable.flag` / `sidecar/` 路径解析、`NetworkConfig.AllowRemoteAdmin`、`UpdateConfig`、动态扫描上游 `models/voices/*/manifest.json`、客户端 Profile 存储与 `EnsureLocalToken` | 纯 Go 标准库 |
 | `internal/auth/` | 角色分级（`admin` / `client`）多 Token 鉴权、吊销、可信反代 `X-Forwarded-For`、限流与防爆破 | 纯 Go 标准库 |
 | `internal/audio/` | WAV 读写、63-tap Blackman-sinc 抗混叠重采样（48k→24k）、FFmpeg 后处理与多格式转码、音频标准化导入 | 仅 `internal/config` |
 | `internal/tts/` | 中英不断词 `Segmenter`、`gsv.cpp` 客户端、流水线并发流式合成、跨进程 GPU 推理互斥锁 | 桌面/服务端 |
-| `internal/runtime/` | 跨平台托管 `text_sidecar` → `gsv_server` → 加载音色、按所有权安全停进程、分卷安装器（含镜像前缀/代理与 SHA-256 校验）、Windows 局域网防火墙规则管理、`nvidia-smi` 遥测与 `doctor` | 仅桌面/服务端 |
+| `internal/runtime/` | 跨平台托管 `text_sidecar` → `gsv_server` → 加载音色、`ResolveDevice` 自动 GPU 探测与无 GPU 自动 CPU 回退（含 CPU 线程与慢启动超时策略）、按所有权安全停进程、分卷安装器（含镜像前缀/代理与 SHA-256 校验）、Windows 局域网防火墙规则管理、`nvidia-smi` 遥测与 `doctor` | 仅桌面/服务端 |
 | `internal/workbench/` | 纯 Go SQLite（`modernc.org/sqlite`）作品库、断点续合、温控滞回（80°C/75°C）、非阻塞导出、波形与音频导入 | 仅桌面/服务端 |
 | `internal/mcp/` | 零依赖 JSON-RPC 2.0 MCP（7 工具，stdio + Streamable HTTP 双模） | 服务端 |
-| `internal/update/` | 非阻塞 GitHub Release 更新检测器（12h 缓存 TTL、仓库格式校验、代理兼容、离线/404 优雅降级） | 服务端 / CLI |
+| `internal/update/` | 非阻塞 GitHub Release 更新检测器（固定查询 `version.Repo`，12h 缓存 TTL、代理兼容、离线/404 优雅降级） | 服务端 / CLI |
 | `internal/webpanel/` | 零外部 CDN 依赖内嵌 Server Web Control Panel（`//go:embed static/*`，挂载于 `/web/`） | 服务端（仅标准库） |
-| `internal/gateway/` | 多协议 HTTP 网关（OpenAI TTS / GPT-SoVITS v2 / 原生流式 / 工作台 / 内嵌 `/web/` 控制台 / `/api/v1/update` 与管理接口 / `/mcp`）+ `--allow-remote-admin`、可选局域网与 TLS | 服务端 |
+| `internal/gateway/` | 多协议 HTTP 网关（OpenAI TTS / GPT-SoVITS v2 / 原生流式 / 工作台 / 内嵌 `/web/` 控制台 / `/api/v1/update` 与管理接口 / `/mcp`）+ `--allow-remote-admin`、可选局域网与 TLS；含 `bot_compat_test.go` 全 Bot 协议一致性测试 | 服务端 |
 | `internal/upstream/` | 上游 `Arutoria2024/Siyin` 更新检测（GitHub API）与安全路径同步 | 服务端 / CLI |
 | `internal/client/` | 强类型 HTTP/流式客户端、`LivePCMDecoder`、`siyin://` 连接码编解码、防火墙/镜像安装与更新检查客户端方法 | **严禁**导入 `workbench`/`runtime`/`gateway`/`sqlite` |
 | `internal/uiapp/` | MyGo v1.0 纯 Go Native UI（Signal 响应式、桌面 1280×840 / 移动自适应、平台 CJK 字体、GPU 图表、波形条、流式播放、导出保存对话框、顶栏更新轻提醒与设置页更新卡片、已保存服务端脱敏行、镜像输入与防火墙一键配置） | **严禁**导入 `workbench`/`runtime`/`gateway`/`sqlite` |
-| `cmd/siyin/` | 单二进制跨平台 CLI（`serve` 含 `--allow-remote-admin` / `setup` / `speak` / `mcp` / `tasks` / `status` / `doctor` / `sync` / `update` / `config`） | 桌面/服务器 |
+| `cmd/siyin/` | 单二进制跨平台 CLI（`serve` 含 `--device`/`SIYIN_DEVICE` 与 `--allow-remote-admin` / `setup` / `speak` / `mcp` / `tasks` / `status` / `doctor` / `sync` / `update` / `config`） | 桌面/服务器 |
 | `cmd/siyin-app/` | MyGo 跨五端客户端入口（`host_desktop.go` 内嵌本地服务+托盘+AppData/便携模式+Windows 单实例互斥锁；`host_remote.go` 纯客户端供 `js/android/ios`） | 五端 + WASM |
-| `scripts/` | `gen_ico_from_logo.go`（纯 Go 从 `assets/logo.png` 生成 7 尺寸高可见度 `.ico`）、`gen_winres.go`（纯 Go `.syso` 图标生成器）、`build-windows.ps1`（Windows `-H=windowsgui` 图标打包，支持 `-RegenIcon`）、`setup-unix.sh`（macOS/Linux 环境检查与模型下载辅助） | 构建与运维脚本 |
+| `scripts/` & `deploy/` | `gen_ico_from_logo.go`、`gen_winres.go`、`build-windows.ps1`、`setup-unix.sh`、`setup-cloud-cpu.sh`（Grok Bot 24/7 云电脑无 sudo CPU 安装）、`deploy-colab-gpu.sh` 与 `deploy/colab/Siyin_Next_Colab.ipynb`（按需云端 GPU Notebook，详见 `docs/cloud-and-cpu.md`） | 构建与云部署脚本 |
 | `Dockerfile` / `docker/` / `docker-compose*.yml` | 多阶段 Linux 服务端容器构建、入口脚本、标准与 NVIDIA GPU Compose 编排（详阅 `docs/docker-server.md`） | 服务器容器部署 |
 
 ---
@@ -52,6 +52,7 @@
    - 内嵌 Web 控制台（`/web/`）仅下发静态前端资源不设 HTTP 鉴权，所有控制与数据 API 调用必须携带 Bearer Token；浏览器 `GET /`（`Accept: text/html`）重定向至 `/web/`，默认/JSON 客户端保持 JSON 服务发现不变。
    - `X-Forwarded-For` **仅**在直连对端命中 `network.trusted_proxies` 时采信，防止伪造 IP 绕过限流。
    - 停止本地进程时只终止由本实例托管的进程，**禁止**按 `python.exe` / `gsv_server.exe` 进程名全局查杀。
+   - 更新检查源在编译期锁定为官方仓库 `version.Repo`（`Arutoria2024/Siyin-Next`），`POST /api/v1/admin/update/config` 与 UI/CLI 禁止改写更新仓库（仅允许配置 `ignored_version` / `enabled`）。
    - 严禁在日志、提交记录、测试快照或 PR 正文中输出真实 API Token。
 3. **音频与推理稳定性**：
    - 保留默认音色 `si` 的核心调优值：`speed_factor=0.88`、`sample_steps=4`（强制钳位 `>=1`，防止 DiT 0 步返回 HTTP 200 空体）、`text_split_method="cut0"`。

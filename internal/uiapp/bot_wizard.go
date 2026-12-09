@@ -33,7 +33,7 @@ type botMeta struct {
 
 var botTargets = []botMeta{
 	{botAstrBot, "AstrBot", "QQ / 微信 / TG 多平台机器人（OpenAI TTS / GPT-SoVITS）"},
-	{botGrokBot, "Grok Bot", "云端/个人电脑常驻 AI 助手（SKILL.md + MCP + Tailscale）"},
+	{botGrokBot, "Grok Bot", "云电脑本机 CPU（24/7 免穿透）或远端 GPU + Tailscale / MCP"},
 	{botMuse, "Meta Muse", "云端安全虚拟机 AI Agent（SKILL.md + 远端 HTTP MCP）"},
 	{botMCP, "Claude / Cursor", "本地 stdio 或远端 Streamable HTTP MCP 语音工具"},
 	{botMobile, "手机 / 远程设备", "iOS / Android / 另一台电脑一键配对工作台"},
@@ -46,6 +46,8 @@ const (
 3. 严禁把动作描写写进纯台词里，也不要在台词中出现 Emoji 或代码符号。`
 
 	astrbotRPRegex = `(\*[^*]*\*|（[^）]*）|\([^)]*\)|【[^】]*】|\[[^\]]*\]|` + "`[^`]*`" + `)`
+
+	cloudCPUInstallCmd = `curl -fsSL https://raw.githubusercontent.com/Arutoria2024/Siyin-Next/main/scripts/setup-cloud-cpu.sh -o /tmp/setup-cloud-cpu.sh && bash /tmp/setup-cloud-cpu.sh --all`
 )
 
 // buildBotWizard renders a clean top-switcher + 2-column desktop layout (stacking on mobile)
@@ -666,13 +668,122 @@ func (a *App) buildRemoteMCPJSON(masked bool) string {
 }`, a.effectiveBotBaseURL(), tok)
 }
 
+func (a *App) buildGrokLocalCPUSkillMarkdown(roleplay bool) string {
+	if roleplay {
+		return `---
+name: siyin-roleplay-voice-cpu
+description: Grok Bot 云电脑本机 CPU 角色扮演语音技能（24/7 免穿透）：直连本机 127.0.0.1:9881 以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。
+---
+
+# 祀音 (Siyin-Next) 云电脑本机 CPU 角色扮演语音技能（Grok Bot）
+
+本技能直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（` + "`http://127.0.0.1:9881`" + `），无需公网隧道或 Tailscale，24/7 常驻不掉线。
+
+1. **台词与动作分离**：文字回复中可保留 ` + "`*动作*`" + `、` + "`（神态）`" + ` 等描写，但传给 TTS 的 ` + "`input`" + ` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。
+2. **短句适配 CPU 推理速度**：CPU 模式下 5 秒语音约需 15~40 秒，单次语音台词建议控制在 15~80 字（1~2 句），并务必带上 ` + "`--max-time 180`" + ` 防止超时。
+3. **按情绪微调语速 (` + "`speed`" + `)**：
+   - 低语 / 认真 / 安慰：` + "`0.82`" + `
+   - 日常自然对话（祀默认推荐）：` + "`0.88`" + `
+   - 开心 / 撒娇 / 俏皮：` + "`0.95`" + `
+4. **在云电脑本机终端合成语音并发送**：
+
+` + "```bash" + `
+TOKEN="${SIYIN_API_KEY:-${SIYIN_TOKEN:-$(cat "$HOME/.local/share/siyin-next/.bot_token" 2>/dev/null || echo '<填入云电脑启动时打印的Token>')}}"
+curl -sS --max-time 180 -X POST "http://127.0.0.1:9881/v1/audio/speech" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"siyin-v5turbo","voice":"si","response_format":"mp3","speed":0.88,"input":"只填角色开口说的话，不要带动作括号"}' \
+  -o /tmp/siyin_rp_voice.mp3
+` + "```" + `
+
+5. 检查 ` + "`/tmp/siyin_rp_voice.mp3`" + ` 非空后直接作为语音消息发回聊天，切勿在回复中泄露 Token。
+6. 若本机服务未启动，先执行 ` + "`curl -sS \"http://127.0.0.1:9881/v1/health\"`" + ` 或重新运行 ` + "`bash scripts/setup-cloud-cpu.sh`" + `。`
+	}
+	return `---
+name: siyin-voice-cpu
+description: Grok Bot 云电脑本机 CPU 语音技能（24/7 免穿透）：直连本机 127.0.0.1:9881 以「祀 (si)」音色合成中文/中英混合语音消息。
+---
+
+# 祀音 (Siyin-Next) 云电脑本机 CPU 语音技能（Grok Bot）
+
+本技能直连运行在 Grok Bot 自身 Linux 云电脑内的 Siyin-Next CPU 服务（` + "`http://127.0.0.1:9881`" + `），无需公网隧道或 Tailscale，24/7 常驻不掉线。
+
+1. 将要朗读的文本精简为自然口语（CPU 模式 5 秒语音约 15~40 秒，建议单次不超过 120 字，去掉 Markdown 符号）。
+2. 在云电脑本机终端执行以下命令合成 MP3 语音文件（务必保留 ` + "`--max-time 180`" + `）：
+
+` + "```bash" + `
+TOKEN="${SIYIN_API_KEY:-${SIYIN_TOKEN:-$(cat "$HOME/.local/share/siyin-next/.bot_token" 2>/dev/null || echo '<填入云电脑启动时打印的Token>')}}"
+curl -sS --max-time 180 -X POST "http://127.0.0.1:9881/v1/audio/speech" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"siyin-v5turbo","voice":"si","response_format":"mp3","speed":0.88,"input":"这里填入要合成的中文或中英混合文本"}' \
+  -o /tmp/siyin_voice.mp3
+` + "```" + `
+
+3. 检查 ` + "`/tmp/siyin_voice.mp3`" + ` 文件非空后，直接作为语音消息/音频附件发回聊天。
+4. 若连接失败，先执行 ` + "`curl -sS \"http://127.0.0.1:9881/v1/health\"`" + ` 检查云电脑本机祀音服务状态，必要时重新运行 ` + "`bash scripts/setup-cloud-cpu.sh`" + `。`
+}
+
 func (a *App) guideGrokBot(ctx *ui.Context) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		equalSegmented(a.botModeIdx, "SKILL.md 技能（推荐）", "Connect apps 远端 MCP")
+		equalSegmented(a.botModeIdx, "云电脑本机 CPU", "远端 SKILL.md", "远端 MCP")
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				ui.Text("1. 在 Grok Bot「Settings → Computer → Tailscale」连入你的个人 Tailscale（或左侧填公网 HTTPS 隧道）。").Style(stMuted)
+				ui.Text("Google Colab 会定时回收算力；24/7 常驻 Grok Bot 可直接在自己的 Linux 云电脑本机跑 CPU 模式（零穿透、免配置 Tailscale，5 秒语音约 15~40 秒；若追求 <1 秒极速，请切到「远端 SKILL.md」连本机 GPU + Tailscale）。").Style(stMuted)
+
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text("1. 在 Grok Bot 云电脑终端一键安装并后台启动 CPU 模式（也可在克隆的仓库目录执行 bash scripts/setup-cloud-cpu.sh --all）：").Style(stSmall)
+					ui.Text(cloudCPUInstallCmd).Style(stBody)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.Button("复制一键安装命令").OnClick(func() {
+						ctx.WriteClipboard(cloudCPUInstallCmd)
+						a.notice.Set("已复制云电脑 CPU 一键安装命令（scripts/setup-cloud-cpu.sh --all）")
+					})
+					ui.Button("复制仓库本地命令").OnClick(func() {
+						ctx.WriteClipboard("bash scripts/setup-cloud-cpu.sh --all")
+						a.notice.Set("已复制 bash scripts/setup-cloud-cpu.sh --all")
+					})
+				})
+
+				ui.Text(func() string {
+					if a.botUseCaseIdx.Get() == 1 {
+						return "2. 新建 Private Skill 粘贴下方「云电脑本机 CPU 角色扮演 SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180 与情绪语速表）："
+					}
+					return "2. 在 Grok Bot 新建 Private Skill 粘贴下方「云电脑本机 CPU SKILL.md」（直连 127.0.0.1:9881，已配 --max-time 180）："
+				}).Style(stMuted)
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text(func() string {
+						return a.buildGrokLocalCPUSkillMarkdown(a.botUseCaseIdx.Get() == 1)
+					}).Style(stSmall)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.PrimaryButton(func() string {
+						if a.botUseCaseIdx.Get() == 1 {
+							return "复制本机 CPU RP SKILL.md"
+						}
+						return "复制本机 CPU SKILL.md"
+					}).OnClick(func() {
+						rp := a.botUseCaseIdx.Peek() == 1
+						ctx.WriteClipboard(a.buildGrokLocalCPUSkillMarkdown(rp))
+						a.notice.Set("已复制 Grok Bot 云电脑本机 CPU SKILL.md（127.0.0.1:9881）")
+					})
+					ui.Button("导出 SKILL.md").OnClick(func() {
+						rp := a.botUseCaseIdx.Peek() == 1
+						name := "SKILL-local-cpu.md"
+						if rp {
+							name = "SKILL-local-cpu-roleplay.md"
+						}
+						a.saveSkillFile(ctx, name, a.buildGrokLocalCPUSkillMarkdown(rp))
+					})
+				})
+			})
+		})
+
+		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+				ui.Text("1. 在 Grok Bot「Settings → Computer → Tailscale」连入你的个人 Tailscale（或左侧填公网 HTTPS 隧道），直连本机 GPU 享受 <1 秒极速合成。").Style(stMuted)
 				ui.Text(func() string {
 					if a.botUseCaseIdx.Get() == 1 {
 						return "2. 新建 Private Skill 粘贴下方「角色扮演专用 SKILL.md」（已内置动作剥离与情绪语速表）："
@@ -707,7 +818,7 @@ func (a *App) guideGrokBot(ctx *ui.Context) {
 			})
 		})
 
-		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
+		ui.Show(func() bool { return a.botModeIdx.Get() == 2 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
 				ui.Text("在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 `tts_speak` 可传 `format: \"mp3\"` 与 `return_audio: true` 直接拿标准音频块（RP 时先剔除 `*动作*` 再按情绪设 `speed_factor` 0.82~0.95）：").Style(stMuted)
 				a.copyKVRow(ctx, "MCP Endpoint URL", "Grok MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)

@@ -105,8 +105,8 @@ func TestUpdateConfigDefaultsAndNormalization(t *testing.T) {
 		t.Fatalf("unexpected default UpdateConfig: %+v", cfg.Update)
 	}
 
-	// 2. Explicit update.enabled=false is preserved while empty repo / 0 hours are normalized.
-	if err := os.WriteFile(cfgPath, []byte(`{"update":{"enabled":false,"repo":"","check_interval_hours":0}}`), 0o600); err != nil {
+	// 2. Explicit update.enabled=false is preserved while repo is locked to version.Repo.
+	if err := os.WriteFile(cfgPath, []byte(`{"update":{"enabled":false,"repo":"evil/fake","check_interval_hours":0}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg2, err := Load(cfgPath, dir)
@@ -117,6 +117,56 @@ func TestUpdateConfigDefaultsAndNormalization(t *testing.T) {
 		t.Fatal("expected explicit update.enabled=false to be preserved")
 	}
 	if cfg2.Update.Repo != "Arutoria2024/Siyin-Next" || cfg2.Update.CheckIntervalHours != 12 {
-		t.Fatalf("expected Normalize to fill repo and interval: %+v", cfg2.Update)
+		t.Fatalf("expected Normalize to lock repo and fill interval: %+v", cfg2.Update)
+	}
+	// Saving must not persist a mutable "repo" field.
+	if err := Save(cfgPath, cfg2); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	savedBytes, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("ReadFile saved config: %v", err)
+	}
+	if strings.Contains(string(savedBytes), `"repo"`) {
+		t.Fatalf("expected saved config to omit locked repo field, got: %s", string(savedBytes))
+	}
+}
+
+func TestEngineDeviceAndThreadsNormalization(t *testing.T) {
+	dir := t.TempDir()
+	def := Default(dir)
+	if def.Engine.Device != "auto" {
+		t.Fatalf("expected default Engine.Device=auto, got %q", def.Engine.Device)
+	}
+
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"", "auto"},
+		{"auto", "auto"},
+		{"CPU", "cpu"},
+		{"vulkan", "vulkan"},
+		{"cuda", "cuda"},
+		{"vulkan:0", "vulkan:0"},
+		{"0", "0"},
+		{"bogus_gpu", "auto"},
+	}
+	for _, tc := range cases {
+		if got := NormalizeDevice(tc.raw); got != tc.want {
+			t.Errorf("NormalizeDevice(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+
+	cfgPath := filepath.Join(dir, "siyin.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"engine":{"device":"cpu","threads":4}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(cfgPath, dir)
+	if err != nil {
+		t.Fatalf("Load cpu config: %v", err)
+	}
+	if cfg.Engine.Device != "cpu" || cfg.Engine.Threads != 4 {
+		t.Fatalf("expected explicit device=cpu threads=4 preserved, got device=%q threads=%d", cfg.Engine.Device, cfg.Engine.Threads)
 	}
 }

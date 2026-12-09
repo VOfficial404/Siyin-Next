@@ -32,11 +32,15 @@ type EngineClient struct {
 	httpClient *http.Client
 }
 
+// MinEngineTimeout ensures slow CPU-only cloud hosts (e.g. 2-4 vCPU) never hit
+// premature HTTP client timeouts during 30-60s+ voice synthesis.
+const MinEngineTimeout = 10 * time.Minute
+
 // NewEngineClient builds a client for the configured gsv.cpp engine.
 func NewEngineClient(cfg *config.Config) *EngineClient {
 	timeout := time.Duration(cfg.Engine.TimeoutSec) * time.Second
-	if timeout <= 0 {
-		timeout = 120 * time.Second
+	if timeout < MinEngineTimeout {
+		timeout = MinEngineTimeout
 	}
 	return &EngineClient{
 		cfg: cfg,

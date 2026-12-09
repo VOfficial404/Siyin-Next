@@ -86,6 +86,7 @@ func New(cfg *config.Config, cfgPath string, synth *tts.Synthesizer, wb *workben
 		logger:   log.New(os.Stderr, "[gateway] ", log.LstdFlags),
 	}
 	s.updater = update.NewChecker(cfg.Update, func(u config.UpdateConfig) {
+		u.Repo = version.Repo
 		s.mu.Lock()
 		s.cfg.Update = u
 		_ = s.saveConfigLocked()
@@ -659,10 +660,21 @@ func (s *Server) handleGPTSoVITSv2(w http.ResponseWriter, r *http.Request, p aut
 		}
 	}
 	if r.Method == http.MethodPost {
-		var jb map[string]any
-		if err := json.NewDecoder(io.LimitReader(r.Body, 2*1024*1024)).Decode(&jb); err == nil {
-			for k, v := range jb {
-				params[k] = v
+		ct := strings.ToLower(r.Header.Get("Content-Type"))
+		if strings.Contains(ct, "application/x-www-form-urlencoded") {
+			if err := r.ParseForm(); err == nil {
+				for k, vals := range r.PostForm {
+					if len(vals) > 0 {
+						params[k] = vals[0]
+					}
+				}
+			}
+		} else {
+			var jb map[string]any
+			if err := json.NewDecoder(io.LimitReader(r.Body, 2*1024*1024)).Decode(&jb); err == nil {
+				for k, v := range jb {
+					params[k] = v
+				}
 			}
 		}
 	}
@@ -682,20 +694,29 @@ func (s *Server) handleGPTSoVITSv2(w http.ResponseWriter, r *http.Request, p aut
 	if v, ok := asFloat(params["speed_factor"]); ok && v >= 0.1 && v <= 4.0 {
 		speed = v
 	}
-	lang := asString(params["text_lang"])
-	if lang == "" {
+	lang := strings.ToLower(strings.TrimSpace(asString(params["text_lang"])))
+	switch lang {
+	case "":
 		lang = "auto"
+	case "zh-cn", "zh_cn", "zh-hans":
+		lang = "zh"
+	case "en-us", "en_us", "en-gb":
+		lang = "en"
 	}
 	if _, err := tts.ValidateLanguage(lang); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	mediaType := strings.ToLower(asString(params["media_type"]))
+	mediaType := strings.ToLower(strings.TrimSpace(asString(params["media_type"])))
 	if mediaType == "" {
 		mediaType = "wav"
 	}
 	if mediaType == "raw" {
 		mediaType = "pcm"
+	}
+	if _, ok := audio.SupportedFormats[mediaType]; !ok {
+		writeErr(w, http.StatusBadRequest, "unsupported media_type: "+mediaType)
+		return
 	}
 	streaming := asBool(params["streaming_mode"])
 	sr := cfg.Audio.SampleRate
@@ -727,6 +748,9 @@ func (s *Server) handleGPTSoVITSv2(w http.ResponseWriter, r *http.Request, p aut
 	setCORS(w)
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Length", strconv.Itoa(len(encoded)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Voice", voice)
+	w.Header().Set("X-Sample-Rate", strconv.Itoa(sr))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(encoded)
 }
@@ -2016,9 +2040,19 @@ func asBool(v any) bool {
 	switch x := v.(type) {
 	case bool:
 		return x
+	case float64:
+		return x != 0
+	case int:
+		return x != 0
 	case string:
-		b, _ := strconv.ParseBool(strings.TrimSpace(x))
-		return b
+		s := strings.TrimSpace(x)
+		if b, err := strconv.ParseBool(s); err == nil {
+			return b
+		}
+		if n, err := strconv.Atoi(s); err == nil {
+			return n != 0
+		}
+		return false
 	default:
 		return false
 	}
