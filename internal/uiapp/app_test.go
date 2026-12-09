@@ -107,7 +107,7 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-astrbot-dark.png"))
 	}
 
-	// Switch to Grok Bot (auto-suggests Tailscale / Tunnel + real SKILL.md & MCP)
+	// Switch to Grok Bot + Roleplay (RP) mode
 	app.botScopeIdx.Set(0)
 	if err := tt.Click("Grok Bot"); err != nil {
 		t.Fatalf("click Grok Bot tab failed: %v", err)
@@ -118,20 +118,26 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	if !tt.HasText("复制 SKILL.md") || !tt.HasText("检测到 Tailscale：100.88.12.34") {
 		t.Fatalf("expected Grok Bot SKILL.md + Tailscale detection, got: %v", tt.Texts())
 	}
+	if err := tt.Click("角色扮演 (RP)"); err != nil {
+		t.Fatalf("click RP scenario toggle failed: %v", err)
+	}
+	if !tt.HasText("复制 RP SKILL.md") {
+		t.Fatalf("expected RP SKILL.md button in RP mode, got: %v", tt.Texts())
+	}
 	if snapDir != "" {
-		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-grok-dark.png"))
+		savePNG(t, tt, filepath.Join(snapDir, "desktop-bot-grok-rp-dark.png"))
 	}
 
 	// Switch to Meta Muse
 	if err := tt.Click("Meta Muse"); err != nil {
 		t.Fatalf("click Meta Muse tab failed: %v", err)
 	}
-	if !tt.HasText("Meta Muse 接入配置") || !tt.HasText("复制 SKILL.md") {
-		t.Fatalf("expected Meta Muse SKILL.md guide, got: %v", tt.Texts())
+	if !tt.HasText("Meta Muse · 角色扮演 (RP) 语音配置") || !tt.HasText("复制 RP SKILL.md") {
+		t.Fatalf("expected Meta Muse RP SKILL.md guide, got: %v", tt.Texts())
 	}
 
-	// Monitor page (3 stat tiles + chart + upstream)
-	if err := tt.Click("性能与上游"); err != nil {
+	// Monitor page (3 stat tiles + chart)
+	if err := tt.Click("性能监控"); err != nil {
 		t.Fatalf("click monitor tab failed: %v", err)
 	}
 	if !tt.HasText("GPU 温度") || !tt.HasText("显存占用") || !tt.HasText("GPU 计算负载") {
@@ -139,6 +145,17 @@ func TestRedesignedUIAutoDarkBotWizardAndMobile(t *testing.T) {
 	}
 	if snapDir != "" {
 		savePNG(t, tt, filepath.Join(snapDir, "desktop-monitor-dark.png"))
+	}
+
+	// Settings page (4 clean sections)
+	if err := tt.Click("设置"); err != nil {
+		t.Fatalf("click settings tab failed: %v", err)
+	}
+	if !tt.HasText("外观与主题") || !tt.HasText("默认合成参数") || !tt.HasText("服务端连接与安全密钥") {
+		t.Fatalf("expected 4-section Settings page, got: %v", tt.Texts())
+	}
+	if snapDir != "" {
+		savePNG(t, tt, filepath.Join(snapDir, "desktop-settings-dark.png"))
 	}
 
 	// 4. Mobile narrow viewport (390x844)

@@ -39,41 +39,59 @@ var botTargets = []botMeta{
 	{botMobile, "手机 / 远程设备", "iOS / Android / 另一台电脑一键配对工作台"},
 }
 
+const (
+	astrbotRPPrompt = `你正在进行沉浸式角色扮演。你的文字回复可以包含简短的动作/神态描写（用 *动作* 或 （神态） 包裹），但开口说出的台词必须自然口语化：
+1. 每次发言的口语台词尽量控制在 1~3 句（30~120 字），避免大段书面说明或 Markdown 列表。
+2. 适当使用中文逗号、省略号和语气词，让「祀」的语音停顿更像真人聊天。
+3. 严禁把动作描写写进纯台词里，也不要在台词中出现 Emoji 或代码符号。`
+
+	astrbotRPRegex = `(\*[^*]*\*|（[^）]*）|\([^)]*\)|【[^】]*】|\[[^\]]*\]|` + "`[^`]*`" + `)`
+)
+
 // buildBotWizard renders a clean top-switcher + 2-column desktop layout (stacking on mobile)
-// with zero card-in-card clutter, masked keys by default, and verified Bot integration guides.
+// with equal-width controls, masked keys, and Everyday / Roleplay (RP) calling templates.
 func (a *App) buildBotWizard(ctx *ui.Context, narrow bool) {
 	ui.Column().Style(stColGap).Children(func() {
-		// Compact single-row target switcher (replaces 5 bulky multi-line cards)
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Wrap(true), s.Align(s.Center))).Children(func() {
-			for _, bm := range botTargets {
-				item := bm
-				ui.Row().Style(s.Dynamic(func() s.Attr {
-					if a.botChoice.Get() == item.ID {
-						return stTabPillActive
-					}
-					return stTabPillIdle
-				})).Role(ui.RoleButton).Focusable().Label(item.Name).OnClick(func() {
-					a.botChoice.Set(item.ID)
-					a.botModeIdx.Set(0)
-					a.botTestMsg.Set("")
-					// Cloud VM agents (Grok Bot / Meta Muse) cannot reach 127.0.0.1; default to Tunnel/Tailscale.
-					if (item.ID == botGrokBot || item.ID == botMuse) && a.botScopeIdx.Peek() == 0 {
-						a.botScopeIdx.Set(2)
-					} else if item.ID == botMobile && a.botScopeIdx.Peek() == 0 {
-						a.botScopeIdx.Set(1)
-					}
-				}).Children(func() {
-					ui.Text(item.Name).Style(s.Dynamic(func() s.Attr {
+		// Top row: Target pills + Scenario toggle (日常助手 / 角色扮演 RP)
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Wrap(true), s.Align(s.Center))).Children(func() {
+			ui.Row().Style(s.Of(s.Gap(8), s.Wrap(true), s.Align(s.Center))).Children(func() {
+				for _, bm := range botTargets {
+					item := bm
+					ui.Row().Style(s.Dynamic(func() s.Attr {
 						if a.botChoice.Get() == item.ID {
-							return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+							return stTabPillActive
 						}
-						return s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
-					}))
+						return stTabPillIdle
+					})).Role(ui.RoleButton).Focusable().Label(item.Name).OnClick(func() {
+						a.botChoice.Set(item.ID)
+						a.botModeIdx.Set(0)
+						a.botTestMsg.Set("")
+						if (item.ID == botGrokBot || item.ID == botMuse) && a.botScopeIdx.Peek() == 0 {
+							a.botScopeIdx.Set(2)
+						} else if item.ID == botMobile && a.botScopeIdx.Peek() == 0 {
+							a.botScopeIdx.Set(1)
+						}
+					}).Children(func() {
+						ui.Text(item.Name).Style(s.Dynamic(func() s.Attr {
+							if a.botChoice.Get() == item.ID {
+								return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+							}
+							return s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+						}))
+					})
+				}
+			})
+
+			ui.Spacer()
+
+			ui.Show(func() bool { return a.botChoice.Get() != botMobile }, func() {
+				ui.Box().Style(s.Width(216)).Children(func() {
+					equalSegmented(a.botUseCaseIdx, "日常助手", "角色扮演 (RP)")
 				})
-			}
+			})
 		})
 
-		// Main 2-column split: Left = Connection & Key, Right = Ready-to-copy Config & Test
+		// Main 2-column split: Left = Connection & Key, Right = Ready-to-copy Config & RP Guide
 		if narrow {
 			a.buildBotLeftPanel(ctx)
 			a.buildBotRightPanel(ctx)
@@ -87,18 +105,6 @@ func (a *App) buildBotWizard(ctx *ui.Context, narrow bool) {
 				})
 			})
 		}
-
-		// Optional collapsible drawer for client profile switching & token revocation
-		ui.Show(a.showAdvanced, func() {
-			ui.Column().Style(stPanel).Children(func() {
-				ui.Row().Style(stRowC).Children(func() {
-					ui.Text("客户端服务端切换与 Token 管理").Style(stH2)
-					ui.Spacer()
-					ui.Button("收起").OnClick(func() { a.showAdvanced.Set(false) })
-				})
-				a.buildAdvancedConnAndTokens(ctx)
-			})
-		})
 	})
 }
 
@@ -107,21 +113,18 @@ func (a *App) buildBotLeftPanel(ctx *ui.Context) {
 		// Section 1: Network reachability (Local / LAN / Tailscale & HTTPS Tunnel)
 		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
 			ui.Text("运行位置与网络").Style(stH2)
-			ui.Segmented(a.botScopeIdx, "本机", "局域网", "隧道 / Tailscale").Style(stFullW)
+			equalSegmented(a.botScopeIdx, "本机", "局域网", "远程隧道")
 
-			// Mode 0: Local loopback
 			ui.Show(func() bool { return a.botScopeIdx.Get() == 0 }, func() {
 				ui.Text(func() string {
 					return "使用本机回环地址 " + a.baseURLSig.Get() + "（仅本机进程可访问，适合本地 AstrBot / Claude Desktop）。"
 				}).Style(stSmall)
 			})
 
-			// Mode 1: LAN / Docker + Windows Firewall controls
 			ui.Show(func() bool { return a.botScopeIdx.Get() == 1 }, func() {
 				a.buildBotLANControls(ctx)
 			})
 
-			// Mode 2: Tailscale / Public HTTPS Tunnel (for Grok Bot & Meta Muse cloud VMs)
 			ui.Show(func() bool { return a.botScopeIdx.Get() == 2 }, func() {
 				a.buildBotTunnelControls(ctx)
 			})
@@ -178,17 +181,10 @@ func (a *App) buildBotLeftPanel(ctx *ui.Context) {
 
 		ui.Divider()
 
-		// Quiet toggle for advanced profile/token management
+		// Quiet pointer to the dedicated Settings page for profile switching & token revocation
 		ui.Row().Style(stRowC).Children(func() {
-			ui.Text("服务端切换 / 吊销旧 Key").Style(s.Of(stSmall, s.Grow(1)))
-			ui.Button(func() string {
-				if a.showAdvanced.Get() {
-					return "收起"
-				}
-				return "管理"
-			}).OnClick(func() {
-				a.showAdvanced.Update(func(v bool) bool { return !v })
-			})
+			ui.Text("吊销旧 Key 或切换服务端？").Style(s.Of(stSmall, s.Grow(1)))
+			ui.Button("前往设置").OnClick(func() { a.tab.Set(tabSettings) })
 		})
 	})
 }
@@ -227,7 +223,6 @@ func (a *App) buildBotLANControls(ctx *ui.Context) {
 			return "未检测到私有局域网 IP，请检查网络连接"
 		}).Style(stSmall)
 
-		// Inline Windows Firewall status + 1-click button + collapsible manual command
 		ui.Show(func() bool { return a.network.Get().Firewall.State != "unsupported" }, func() {
 			ui.Divider()
 			ui.Row().Style(stRowC).Children(func() {
@@ -351,10 +346,15 @@ func (a *App) buildBotTunnelControls(ctx *ui.Context) {
 
 func (a *App) buildBotRightPanel(ctx *ui.Context) {
 	ui.Column().Style(stPanel).Children(func() {
-		// Header with selected Bot name + tagline
 		ui.Row().Style(stRow12).Children(func() {
 			ui.Column().Style(s.Of(s.Grow(1), s.Gap(2))).Children(func() {
-				ui.Text(func() string { return botTargets[a.botChoice.Get()].Name + " 接入配置" }).Style(stH1)
+				ui.Text(func() string {
+					name := botTargets[a.botChoice.Get()].Name
+					if a.botChoice.Get() != botMobile && a.botUseCaseIdx.Get() == 1 {
+						return name + " · 角色扮演 (RP) 语音配置"
+					}
+					return name + " 接入配置"
+				}).Style(stH1)
 				ui.Text(func() string { return botTargets[a.botChoice.Get()].Tagline }).Style(stMuted)
 			})
 		})
@@ -367,7 +367,6 @@ func (a *App) buildBotRightPanel(ctx *ui.Context) {
 
 		ui.Divider()
 
-		// Connectivity test footer (secondary button keeps a single accent CTA per panel)
 		ui.Row().Style(stRow12).Children(func() {
 			ui.Button("一键测试 Bot 接口连通性").OnClick(func() {
 				u := a.effectiveBotBaseURL()
@@ -453,7 +452,6 @@ func isTailscaleIP(addr string) bool {
 	if ip4 == nil {
 		return false
 	}
-	// Tailscale CGNAT range 100.64.0.0/10
 	return ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127
 }
 
@@ -538,7 +536,6 @@ func (a *App) displayToken(tok string) string {
 	return tok[:10] + "••••••••" + tok[len(tok)-4:]
 }
 
-// copyKVRow renders a clean hairline-separated key-value row (no nested bordered box!).
 func (a *App) copyKVRow(ctx *ui.Context, field, label string, rawFn func() string, isSecret bool) {
 	ui.Row().Style(s.Of(stKVRow, s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))).Children(func() {
 		ui.Column().Style(s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))).Children(func() {
@@ -585,10 +582,10 @@ func (a *App) saveSkillFile(ctx *ui.Context, defaultName, content string) {
 	}()
 }
 
-// guideAstrBot documents AstrBot's verified Providers -> TTS paths (OpenAI TTS & GPT-SoVITS).
+// guideAstrBot supports Everyday TTS setup + Roleplay (RP) prompt, stage-direction filter regex, and trigger presets.
 func (a *App) guideAstrBot(ctx *ui.Context) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Segmented(a.botModeIdx, "OpenAI TTS（推荐）", "GPT-SoVITS / 插件").Style(stFullW)
+		equalSegmented(a.botModeIdx, "OpenAI TTS（推荐）", "GPT-SoVITS / 插件")
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
@@ -603,7 +600,7 @@ func (a *App) guideAstrBot(ctx *ui.Context) {
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(4))).Children(func() {
-				ui.Text("在 AstrBot 内置 GSV 提供商或 `astrbot_plugin_GPT_SoVITS` 插件中填写以下地址（鉴权支持 Bearer Header 或 URL `?token=`）：").Style(stMuted)
+				ui.Text("在 AstrBot 内置 GSV 提供商或 `astrbot_plugin_GPT_SoVITS` 插件中填写以下地址：").Style(stMuted)
 				a.copyKVRow(ctx, "GPT-SoVITS v2 端点", "AstrBot GSV URL", func() string {
 					return a.effectiveBotBaseURL() + "/tts"
 				}, false)
@@ -612,14 +609,40 @@ func (a *App) guideAstrBot(ctx *ui.Context) {
 				}, true)
 			})
 		})
+
+		// Roleplay (RP) calling kit for AstrBot
+		ui.Show(func() bool { return a.botUseCaseIdx.Get() == 1 }, func() {
+			ui.Divider()
+			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
+				ui.Text("角色扮演 (RP) 语音调优清单").Style(stH2)
+				ui.Text("推荐参数：私聊 prob=100 · 群聊 prob=35 · cooldown=5s · text_limit=180 · 语速 0.88x（温柔 0.82 / 俏皮 0.95）。").Style(stSmall)
+				a.copyKVRow(ctx, "过滤 *动作* / （旁白）防念出正则（填进 TTS 插件过滤规则）", "AstrBot RP 正则", func() string {
+					return astrbotRPRegex
+				}, false)
+				ui.Column().Style(stCodeBox).Children(func() {
+					ui.Text("人设附加提示词（追加到 AstrBot 人格 System Prompt）：").Style(stSmall)
+					ui.Text(astrbotRPPrompt).Style(stSmall)
+				})
+				ui.Row().Style(stRowGap).Children(func() {
+					ui.PrimaryButton("复制 RP 人设提示词").OnClick(func() {
+						ctx.WriteClipboard(astrbotRPPrompt)
+						a.notice.Set("已复制 AstrBot 角色扮演语音提示词")
+					})
+				})
+			})
+		})
 	})
 }
 
-func (a *App) buildAgentSkillMarkdown(agentName string, masked bool) string {
+func (a *App) buildAgentSkillMarkdown(agentName string, roleplay, masked bool) string {
 	base := a.effectiveBotBaseURL()
 	tok := a.effectiveBotToken()
 	if masked {
 		tok = a.displayToken(tok)
+	}
+	if roleplay {
+		return fmt.Sprintf("---\nname: siyin-roleplay-voice\ndescription: 角色扮演专用语音技能：使用本地「祀音 (Siyin-Next)」以「祀 (si)」音色合成自然口语语音消息，自动剥离动作描写并按情绪调节语速。\n---\n\n# 祀音 (Siyin-Next) 角色扮演语音技能（%s）\n\n进行角色扮演对话时，遵守以下语音演出规范：\n\n1. **台词与动作分离**：文字回复中可以保留 `*动作*`、`（神态）` 等氛围描写，但传给 TTS 的 `input` **只能包含角色真正说出口的台词**，务必先剔除星号动作、括号旁白、Markdown 符号与 Emoji。\n2. **短句自然聊天**：每次语音台词控制在 15~120 字（1~3 句），用中文逗号、省略号和语气词保留真实呼吸感。\n3. **按情绪微调语速 (`speed`)**：\n   - 低语 / 认真 / 安慰：`0.82`\n   - 日常自然对话（祀默认推荐）：`0.88`\n   - 开心 / 撒娇 / 俏皮：`0.95`\n4. **在终端合成语音并发送**：\n\n```bash\ncurl -sS -X POST \"%s/v1/audio/speech\" \\\n  -H \"Authorization: Bearer %s\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"siyin-v5turbo\",\"voice\":\"si\",\"response_format\":\"mp3\",\"speed\":0.88,\"input\":\"只填角色开口说的话，不要带动作括号\"}' \\\n  -o /tmp/siyin_rp_voice.mp3\n```\n\n5. 若使用 MCP，调用 `tts_speak(text=\"纯口语台词\", format=\"mp3\", speed_factor=0.88, return_audio=true)` 或用返回的 `audio_url` 拉取音频。\n6. 检查音频文件非空后作为语音消息发回聊天，切勿在回复中泄露 API Key。",
+			agentName, base, tok)
 	}
 	return fmt.Sprintf("---\nname: siyin-voice\ndescription: 使用本地「祀音 (Siyin-Next)」GPT-SoVITS v5turbo 引擎以「祀 (si)」音色合成中文/中英混合语音消息。\n---\n\n# 祀音 (Siyin-Next) 语音合成技能（%s）\n\n当用户要求“用祀的声音说”、“发一条语音消息”或朗读回复时，按以下步骤生成音频并作为语音附件发送：\n\n1. 将要朗读的文本精简为自然口语（单次不超过 500 字，去掉 Markdown 符号）。\n2. 在你的电脑/虚拟机终端执行以下命令合成 MP3 语音文件：\n\n```bash\ncurl -sS -X POST \"%s/v1/audio/speech\" \\\n  -H \"Authorization: Bearer %s\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"siyin-v5turbo\",\"voice\":\"si\",\"response_format\":\"mp3\",\"speed\":0.88,\"input\":\"这里填入要合成的中文或中英混合文本\"}' \\\n  -o /tmp/siyin_voice.mp3\n```\n\n3. 检查 `/tmp/siyin_voice.mp3` 文件非空后，直接作为语音消息/音频文件发回聊天。\n4. 若连接失败，先执行 `curl -sS -H \"Authorization: Bearer %s\" \"%s/v1/health\"` 确认本机祀音服务与隧道在线。",
 		agentName, base, tok, tok, base)
@@ -643,27 +666,42 @@ func (a *App) buildRemoteMCPJSON(masked bool) string {
 }`, a.effectiveBotBaseURL(), tok)
 }
 
-// guideGrokBot documents real Grok Bot (v1.9.0) integration: SKILL.md + MCP + native Tailscale.
 func (a *App) guideGrokBot(ctx *ui.Context) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Segmented(a.botModeIdx, "SKILL.md 技能（推荐）", "Connect apps 远端 MCP").Style(stFullW)
+		equalSegmented(a.botModeIdx, "SKILL.md 技能（推荐）", "Connect apps 远端 MCP")
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
 				ui.Text("1. 在 Grok Bot「Settings → Computer → Tailscale」连入你的个人 Tailscale（或左侧填公网 HTTPS 隧道）。").Style(stMuted)
-				ui.Text("2. 在 Grok Bot 中新建 Private Skill（或直接把下方 SKILL.md 粘贴发给 Bot 让它保存为技能）：").Style(stMuted)
+				ui.Text(func() string {
+					if a.botUseCaseIdx.Get() == 1 {
+						return "2. 新建 Private Skill 粘贴下方「角色扮演专用 SKILL.md」（已内置动作剥离与情绪语速表）："
+					}
+					return "2. 在 Grok Bot 新建 Private Skill（或直接发给 Bot 让它保存为技能）："
+				}).Style(stMuted)
 				ui.Column().Style(stCodeBox).Children(func() {
 					ui.Text(func() string {
-						return a.buildAgentSkillMarkdown("Grok Bot", !a.botRevealKey.Get())
+						return a.buildAgentSkillMarkdown("Grok Bot", a.botUseCaseIdx.Get() == 1, !a.botRevealKey.Get())
 					}).Style(stSmall)
 				})
 				ui.Row().Style(stRowGap).Children(func() {
-					ui.PrimaryButton("复制 SKILL.md").OnClick(func() {
-						ctx.WriteClipboard(a.buildAgentSkillMarkdown("Grok Bot", false))
+					ui.PrimaryButton(func() string {
+						if a.botUseCaseIdx.Get() == 1 {
+							return "复制 RP SKILL.md"
+						}
+						return "复制 SKILL.md"
+					}).OnClick(func() {
+						rp := a.botUseCaseIdx.Peek() == 1
+						ctx.WriteClipboard(a.buildAgentSkillMarkdown("Grok Bot", rp, false))
 						a.notice.Set("已复制 Grok Bot 专属 SKILL.md（含真实地址与 Key）")
 					})
 					ui.Button("导出 SKILL.md").OnClick(func() {
-						a.saveSkillFile(ctx, "SKILL.md", a.buildAgentSkillMarkdown("Grok Bot", false))
+						rp := a.botUseCaseIdx.Peek() == 1
+						name := "SKILL.md"
+						if rp {
+							name = "SKILL-roleplay.md"
+						}
+						a.saveSkillFile(ctx, name, a.buildAgentSkillMarkdown("Grok Bot", rp, false))
 					})
 				})
 			})
@@ -671,14 +709,14 @@ func (a *App) guideGrokBot(ctx *ui.Context) {
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
-				ui.Text("在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 `tts_speak` 时可传 `format: \"mp3\"` 和 `return_audio: true` 直接获取标准 MCP 音频块，或用返回里的 `audio_url` 带 Token 拉取音频：").Style(stMuted)
+				ui.Text("在 Grok Bot 中通过「Connect apps」添加自定义 Streamable HTTP MCP。调用 `tts_speak` 可传 `format: \"mp3\"` 与 `return_audio: true` 直接拿标准音频块（RP 时先剔除 `*动作*` 再按情绪设 `speed_factor` 0.82~0.95）：").Style(stMuted)
 				a.copyKVRow(ctx, "MCP Endpoint URL", "Grok MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)
 				a.copyKVRow(ctx, "Authorization Header", "Grok MCP Auth", func() string { return "Bearer " + a.effectiveBotToken() }, true)
 				ui.Column().Style(stCodeBox).Children(func() {
 					ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
 				})
 				ui.Row().Style(stRowGap).Children(func() {
-					ui.Button("复制 MCP JSON").OnClick(func() {
+					ui.PrimaryButton("复制 MCP JSON").OnClick(func() {
 						ctx.WriteClipboard(a.buildRemoteMCPJSON(false))
 						a.notice.Set("已复制 Grok Bot HTTP MCP 配置")
 					})
@@ -688,27 +726,42 @@ func (a *App) guideGrokBot(ctx *ui.Context) {
 	})
 }
 
-// guideMuse documents real Meta Muse personal AI Agent integration (Secure VM SKILL.md + Remote MCP).
 func (a *App) guideMuse(ctx *ui.Context) {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10))).Children(func() {
-		ui.Segmented(a.botModeIdx, "SKILL.md 技能（推荐）", "远端 HTTP MCP 连接器").Style(stFullW)
+		equalSegmented(a.botModeIdx, "SKILL.md 技能（推荐）", "远端 HTTP MCP 连接器")
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 0 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-				ui.Text("1. Meta Muse 运行在云端 Secure VM，请先在左侧「隧道 / Tailscale」填入公网 HTTPS 隧道地址（推荐 cloudflared）。").Style(stMuted)
-				ui.Text("2. 将下方标准 Agent Skill（SKILL.md）导入 Muse Skills 或 Muse Code：").Style(stMuted)
+				ui.Text("1. Meta Muse 运行在云端 Secure VM，请先在左侧「远程隧道」填入公网 HTTPS 隧道地址（推荐 cloudflared）。").Style(stMuted)
+				ui.Text(func() string {
+					if a.botUseCaseIdx.Get() == 1 {
+						return "2. 将下方「角色扮演专用 SKILL.md」导入 Muse Skills（已含动作剥离与情绪语速映射）："
+					}
+					return "2. 将下方标准 Agent Skill（SKILL.md）导入 Muse Skills 或 Muse Code："
+				}).Style(stMuted)
 				ui.Column().Style(stCodeBox).Children(func() {
 					ui.Text(func() string {
-						return a.buildAgentSkillMarkdown("Meta Muse", !a.botRevealKey.Get())
+						return a.buildAgentSkillMarkdown("Meta Muse", a.botUseCaseIdx.Get() == 1, !a.botRevealKey.Get())
 					}).Style(stSmall)
 				})
 				ui.Row().Style(stRowGap).Children(func() {
-					ui.PrimaryButton("复制 SKILL.md").OnClick(func() {
-						ctx.WriteClipboard(a.buildAgentSkillMarkdown("Meta Muse", false))
+					ui.PrimaryButton(func() string {
+						if a.botUseCaseIdx.Get() == 1 {
+							return "复制 RP SKILL.md"
+						}
+						return "复制 SKILL.md"
+					}).OnClick(func() {
+						rp := a.botUseCaseIdx.Peek() == 1
+						ctx.WriteClipboard(a.buildAgentSkillMarkdown("Meta Muse", rp, false))
 						a.notice.Set("已复制 Meta Muse 专属 SKILL.md（含真实地址与 Key）")
 					})
 					ui.Button("导出 SKILL.md").OnClick(func() {
-						a.saveSkillFile(ctx, "SKILL.md", a.buildAgentSkillMarkdown("Meta Muse", false))
+						rp := a.botUseCaseIdx.Peek() == 1
+						name := "SKILL.md"
+						if rp {
+							name = "SKILL-roleplay.md"
+						}
+						a.saveSkillFile(ctx, name, a.buildAgentSkillMarkdown("Meta Muse", rp, false))
 					})
 				})
 			})
@@ -716,14 +769,14 @@ func (a *App) guideMuse(ctx *ui.Context) {
 
 		ui.Show(func() bool { return a.botModeIdx.Get() == 1 }, func() {
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
-				ui.Text("在 Meta Muse / Muse Code 中配置远端 Streamable HTTP MCP。调用 `tts_speak` 支持 `return_audio: true` 与鉴权 `audio_url` 下载，避免访问本机路径：").Style(stMuted)
+				ui.Text("在 Meta Muse / Muse Code 中配置远端 Streamable HTTP MCP。调用 `tts_speak` 支持 `return_audio: true` 与鉴权 `audio_url` 下载：").Style(stMuted)
 				a.copyKVRow(ctx, "MCP Endpoint URL", "Muse MCP URL", func() string { return a.effectiveBotBaseURL() + "/mcp" }, false)
 				a.copyKVRow(ctx, "Authorization Header", "Muse MCP Auth", func() string { return "Bearer " + a.effectiveBotToken() }, true)
 				ui.Column().Style(stCodeBox).Children(func() {
 					ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
 				})
 				ui.Row().Style(stRowGap).Children(func() {
-					ui.Button("复制 MCP JSON").OnClick(func() {
+					ui.PrimaryButton("复制 MCP JSON").OnClick(func() {
 						ctx.WriteClipboard(a.buildRemoteMCPJSON(false))
 						a.notice.Set("已复制 Meta Muse HTTP MCP 配置")
 					})
@@ -738,6 +791,9 @@ func (a *App) guideMCP(ctx *ui.Context) {
 		ui.Text("粘贴到 Claude Desktop / Cursor / Antigravity 的 MCP 配置中，可直接调用 `tts_speak` 等 7 个语音工具（支持 `format` 与 `return_audio`）：").Style(stMuted)
 		ui.Column().Style(stCodeBox).Children(func() {
 			ui.Text(func() string { return a.buildRemoteMCPJSON(!a.botRevealKey.Get()) }).Style(stSmall)
+		})
+		ui.Show(func() bool { return a.botUseCaseIdx.Get() == 1 }, func() {
+			ui.Text("RP 提示：要求模型仅把纯口语台词传入 `tts_speak(text=..., format=\"mp3\", speed_factor=0.88)`，先剔除 `*动作*` 与 `（旁白）`。").Style(stSmall)
 		})
 		ui.Row().Style(stRowGap).Children(func() {
 			ui.PrimaryButton("复制 Streamable HTTP MCP 配置").OnClick(func() {
@@ -757,72 +813,7 @@ func (a *App) guideMobile(ctx *ui.Context) {
 		return client.EncodeConnectCode("home-pc", a.effectiveBotBaseURL(), a.effectiveBotToken())
 	}
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-		ui.Text("在手机（Android / iOS）或另一台电脑上打开 Siyin-Next →「接入 Bot」→ 点左下角「管理」→ 粘贴下方连接码一键配对：").Style(stMuted)
+		ui.Text("在手机（Android / iOS）或另一台电脑上打开 Siyin-Next →「设置」→「服务端连接与安全密钥」→ 粘贴下方连接码一键配对：").Style(stMuted)
 		a.copyKVRow(ctx, "跨端一键连接码（请先在左侧切到局域网或隧道）", "连接码", codeFn, true)
-	})
-}
-
-func (a *App) buildAdvancedConnAndTokens(ctx *ui.Context) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Padding(6, 0, 0, 0))).Children(func() {
-		ui.Divider()
-		ui.Text("切换本客户端连接的服务端（支持粘贴 siyin:// 连接码）").Style(stBold13)
-		ui.Row().Style(stRowGap).Children(func() {
-			ui.TextInput(a.connectCode).Placeholder("粘贴 siyin://connect?... 连接码一键导入").Style(stGrow)
-			ui.PrimaryButton("导入连接码").OnClick(func() {
-				p, err := client.DecodeConnectCode(a.connectCode.Peek())
-				if err != nil {
-					a.notice.Set(err.Error())
-					return
-				}
-				a.connectCode.Set("")
-				a.applyProfile(ctx, p)
-			})
-		})
-		ui.Row().Style(stRowGap).Children(func() {
-			ui.For(a.profiles, func(p config.ClientProfile) string { return p.Name }, func(p config.ClientProfile) {
-				ui.Button(p.Name).OnClick(func() { a.switchProfile(ctx, p) })
-			})
-		})
-		ui.Row().Style(stRowGap).Children(func() {
-			ui.TextInput(a.profName).Placeholder("名称").Style(s.Width(110))
-			ui.TextInput(a.profURL).Placeholder("服务端 URL").Style(stGrow)
-			ui.TextInput(a.profToken).Placeholder("Token").Style(stGrow)
-			ui.Button("保存并切换").OnClick(func() {
-				a.applyProfile(ctx, config.ClientProfile{
-					Name:    strings.TrimSpace(a.profName.Peek()),
-					BaseURL: strings.TrimRight(strings.TrimSpace(a.profURL.Peek()), "/"),
-					Token:   strings.TrimSpace(a.profToken.Peek()),
-					Voice:   "si",
-				})
-			})
-		})
-
-		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Divider()
-			ui.Text("已签发的 API Token 列表（可随时吊销）").Style(stBold13)
-			ui.For(a.tokens, func(t client.TokenSummary) string { return t.ID }, func(tok client.TokenSummary) {
-				ui.Row().Style(stRowC).Children(func() {
-					ui.Text(fmt.Sprintf("%s (%s)", tok.Name, tok.Role)).Style(s.Of(stBold13, s.Width(160)))
-					ui.Text(tok.Preview).Style(s.Of(stSmall, s.Grow(1)))
-					if tok.Revoked {
-						ui.Badge("已吊销")
-					} else if tok.ID != "primary" {
-						ui.Button("吊销").OnClick(func() {
-							go func(id string) {
-								err := a.getClient().RevokeToken(context.Background(), id)
-								ctx.Post(func() {
-									if err != nil {
-										a.notice.Set("吊销失败: " + err.Error())
-									} else {
-										a.notice.Set("已吊销 Token: " + id)
-									}
-								})
-								a.refreshAsync(ctx)
-							}(tok.ID)
-						})
-					}
-				})
-			})
-		})
 	})
 }

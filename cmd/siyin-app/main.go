@@ -21,6 +21,8 @@ func main() {
 			Height:          840,
 			MinWidth:        360,
 			MinHeight:       620,
+			TitleBarStyle:   mygo.TitleBarHiddenInset,
+			TitleBarHeight:  48,
 			BackgroundColor: "light-dark(#F6F6F4, #111214)",
 			Content:         ui.View(app.View),
 		})

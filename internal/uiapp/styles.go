@@ -1,6 +1,9 @@
 package uiapp
 
-import s "github.com/egoist/mygo/style"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // Deliberate 4px-grid design tokens: quiet neutral chrome, hairline borders,
 // single celadon accent, zero box-in-box nesting or glowing shadows.
@@ -12,23 +15,51 @@ var (
 	stFullW    = s.Width(s.Fill)
 	stFullWH   = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 
-	// Unified full-height desktop sidebar (one calm surface, hairline right edge)
+	// Unified full-height desktop sidebar extending seamlessly to y=0 (integrated titlebar)
 	stSidebar = s.Of(
-		s.Width(212), s.Height(s.Fill), s.Padding(16, 12), s.Gap(8),
+		s.Width(216), s.Height(s.Fill), s.Padding(0, 12, 12, 12), s.Gap(4),
 		s.Background(s.Palette.Surface),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
 	)
-	stSealBox = s.Of(
-		s.Width(32), s.Height(32), s.Radius(8),
-		s.Align(s.Center), s.Justify(s.Center),
-		s.Background(s.Palette.Background),
-		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong),
+	stLogoBox = s.Of(
+		s.Width(30), s.Height(30), s.Radius(8), s.Overflow(s.Clip),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
 
-	// Quiet top header bar inside main pane
+	// Quiet integrated top header bar (merged with OS window controls via DragWindow)
 	stTopBar = s.Of(
-		s.Width(s.Fill), s.Height(52), s.Padding(0, 24), s.Gap(12), s.Align(s.Center),
+		s.Width(s.Fill), s.Height(48), s.Gap(10), s.Align(s.Center),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+	)
+	stIconBtn = s.Of(
+		s.Width(30), s.Height(30), s.Radius(8),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Cursor(s.CursorPointer),
+	)
+
+	// Equal-width segmented track & segments (fixes MyGo ui.Segmented trailing dead space)
+	stSegTrack = s.Of(
+		s.Width(s.Fill), s.Padding(3), s.Gap(3), s.Radius(8),
+		s.Background(s.Palette.Background),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	)
+	stSegItemActive = s.Of(
+		s.Grow(1), s.MinWidth(0), s.Padding(5, 8), s.Radius(6),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong),
+		s.Cursor(s.CursorPointer),
+	)
+	stSegItemIdle = s.Of(
+		s.Grow(1), s.MinWidth(0), s.Padding(5, 8), s.Radius(6),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent),
+		s.BorderWidth(1), s.BorderColor(s.Transparent),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Cursor(s.CursorPointer),
 	)
 
 	// Slim single-line top install strip (~40px) that never crowds content
@@ -135,3 +166,29 @@ var (
 	stColGap = s.Of(s.Width(s.Fill), s.Gap(16))
 	stKVRow  = s.Of(s.Width(s.Fill), s.Padding(10, 0), s.Gap(12), s.Align(s.Center))
 )
+
+// equalSegmented renders an equal-width segmented control filling its container cleanly
+// (avoiding the trailing empty gap produced by MyGo's intrinsic-width ui.Segmented).
+func equalSegmented(sig *ui.Signal[int], labels ...string) {
+	ui.Row().Style(stSegTrack).Children(func() {
+		for idx, lbl := range labels {
+			i := idx
+			label := lbl
+			ui.Row().Style(s.Dynamic(func() s.Attr {
+				if sig.Get() == i {
+					return stSegItemActive
+				}
+				return stSegItemIdle
+			})).Role(ui.RoleButton).Focusable().Label(label).OnClick(func() {
+				sig.Set(i)
+			}).Children(func() {
+				ui.Text(label).Style(s.Dynamic(func() s.Attr {
+					if sig.Get() == i {
+						return s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					}
+					return s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+				}))
+			})
+		}
+	})
+}

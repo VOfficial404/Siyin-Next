@@ -30,6 +30,7 @@ const (
 	tabLibrary
 	tabBot
 	tabMonitor
+	tabSettings
 )
 
 // Options configures a Siyin Native UI workbench instance.
@@ -95,10 +96,11 @@ type App struct {
 	selectedText *ui.Signal[string]
 	waveform     *ui.Signal[[]float64]
 
-	// Bot wizard & install drawer state
+	// Bot wizard & settings state
 	botChoice         *ui.Signal[botTarget]
 	botScopeIdx       *ui.Signal[int] // 0=local 127.0.0.1, 1=LAN/Docker, 2=Tailscale/Tunnel
 	botModeIdx        *ui.Signal[int] // 0=SKILL.md / OpenAI, 1=MCP / GPT-SoVITS
+	botUseCaseIdx     *ui.Signal[int] // 0=日常助手, 1=角色扮演 (RP)
 	botToken          *ui.Signal[string]
 	botTunnelURL      *ui.Signal[string]
 	botRevealKey      *ui.Signal[bool]
@@ -106,9 +108,11 @@ type App struct {
 	botShowTunnelCmd  *ui.Signal[bool]
 	botTestOK         *ui.Signal[bool]
 	botTestMsg        *ui.Signal[string]
-	showAdvanced      *ui.Signal[bool]
 	showInstallDrawer *ui.Signal[bool]
 	showInstallNet    *ui.Signal[bool]
+	defSpeedStr       *ui.Signal[string]
+	defStepsStr       *ui.Signal[string]
+	defPauseStr       *ui.Signal[string]
 
 	// Server snapshots
 	status   *ui.Signal[client.WorkbenchStatus]
@@ -198,6 +202,7 @@ func New(opts Options) *App {
 		botChoice:         ui.NewSignal(botAstrBot),
 		botScopeIdx:       ui.NewSignal(0),
 		botModeIdx:        ui.NewSignal(0),
+		botUseCaseIdx:     ui.NewSignal(0),
 		botToken:          ui.NewSignal(""),
 		botTunnelURL:      ui.NewSignal(""),
 		botRevealKey:      ui.NewSignal(false),
@@ -205,9 +210,11 @@ func New(opts Options) *App {
 		botShowTunnelCmd:  ui.NewSignal(false),
 		botTestOK:         ui.NewSignal(false),
 		botTestMsg:        ui.NewSignal(""),
-		showAdvanced:      ui.NewSignal(false),
 		showInstallDrawer: ui.NewSignal(false),
 		showInstallNet:    ui.NewSignal(false),
+		defSpeedStr:       ui.NewSignal("0.88"),
+		defStepsStr:       ui.NewSignal("4"),
+		defPauseStr:       ui.NewSignal("180"),
 
 		status:   ui.NewSignalFunc(client.WorkbenchStatus{Voice: "si", Speed: 0.88, SampleRate: 24000}, nil),
 		tasks:    ui.NewSignalFunc([]api.TaskSummary(nil), nil),
@@ -278,40 +285,50 @@ func (a *App) View() {
 }
 
 func (a *App) buildDesktop(ctx *ui.Context) {
+	tb := ctx.TitleBar()
 	ui.Row().Style(stFullWH).Children(func() {
-		// Unified full-height sidebar (one calm surface, zero stacked floating boxes)
+		// Unified full-height sidebar extending into integrated OS titlebar (NetEase/Linear style)
 		ui.Column().Style(stSidebar).Children(func() {
-			// Brand mark
-			ui.Row().Style(s.Of(s.Padding(4, 6, 12, 6), s.Gap(10), s.Align(s.Center))).Children(func() {
-				ui.Box().Style(stSealBox).Children(func() {
-					ui.Text("祀").Style(s.Of(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
-				})
+			// Draggable top brand row with official Siyin logo.png
+			ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+				b := tb.Get()
+				h := max(b.Height, float32(48))
+				leftPad := max(float32(6), b.Left)
+				return s.Of(s.Width(s.Fill), s.Height(h), s.Padding(0, 6, 0, leftPad), s.Gap(10), s.Align(s.Center))
+			})).Children(func() {
+				if bmpLogo != nil {
+					ui.Box().Style(stLogoBox).Children(func() {
+						ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
+					})
+				}
 				ui.Column().Style(s.Gap(1)).Children(func() {
 					ui.Text("祀音").Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text)))
 					ui.Text("Siyin-Next").Style(stSmall)
 				})
 			})
 
-			// Compact primary navigation
+			ui.Box().Style(s.Height(8))
+
+			// Primary vector-icon navigation
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(2))).Children(func() {
-				a.navItem(ctx, tabStudio, "语音合成", "")
-				a.navItem(ctx, tabLibrary, "作品库", "tasks")
-				a.navItem(ctx, tabBot, "接入 Bot", "")
-				a.navItem(ctx, tabMonitor, "性能与上游", "")
+				a.navItem(ctx, tabStudio, "语音合成", svgStudio, "")
+				a.navItem(ctx, tabLibrary, "作品库", svgLibrary, "tasks")
+				a.navItem(ctx, tabBot, "接入 Bot", svgBot, "")
+				a.navItem(ctx, tabMonitor, "性能监控", svgMonitor, "")
 			})
 
 			ui.Spacer()
 
-			// Quiet footer: hairline + compact 3-mode OS appearance switcher
+			// Clean bottom Settings entry (replaces awkward bottom theme pill)
 			ui.Divider()
 			ui.Box().Style(s.Of(s.Width(s.Fill), s.Padding(4, 0, 0, 0))).Children(func() {
-				ui.Segmented(a.themeMode, "自动", "浅色", "深色").Style(stFullW)
+				a.navItem(ctx, tabSettings, "设置", svgSettings, "")
 			})
 		})
 
-		// Right workspace: quiet top bar + optional slim install strip + scrollable content + conditional player dock
+		// Right workspace: seamless integrated top bar + optional slim install strip + scrollable content + conditional dock
 		ui.Column().Style(stGrowFill).Children(func() {
-			a.buildTopBar(ctx)
+			a.buildTopBar(ctx, tb)
 			a.firstRunInstallBanner(ctx)
 			ui.Column().Style(s.Of(s.Grow(1), s.Width(s.Fill), s.Padding(20, 24, 16, 24), s.Gap(12), s.MinHeight(0))).Children(func() {
 				a.noticeBanner()
@@ -329,8 +346,13 @@ func (a *App) buildDesktop(ctx *ui.Context) {
 	})
 }
 
-func (a *App) buildTopBar(ctx *ui.Context) {
-	ui.Row().Style(stTopBar).Children(func() {
+func (a *App) buildTopBar(ctx *ui.Context, tb ui.Reader[ui.TitleBar]) {
+	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+		b := tb.Get()
+		h := max(b.Height, float32(48))
+		rightPad := max(float32(20), b.Right+12)
+		return s.Of(stTopBar, s.Height(h), s.Padding(0, rightPad, 0, 24))
+	})).Children(func() {
 		ui.Text(func() string {
 			switch a.tab.Get() {
 			case tabStudio:
@@ -339,14 +361,32 @@ func (a *App) buildTopBar(ctx *ui.Context) {
 				return "作品库"
 			case tabBot:
 				return "接入 Bot"
+			case tabMonitor:
+				return "性能监控"
 			default:
-				return "性能与上游"
+				return "设置"
 			}
-		}).Style(s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
+		}).Style(s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)))
 
 		ui.Spacer()
 
-		// Quiet clickable status pill (clicking opens install drawer when runtime is missing)
+		// Minimal 1-click theme cycle icon button (Auto / Light / Dark)
+		ui.Row().Style(stIconBtn).Role(ui.RoleButton).Focusable().Label("切换外观主题").OnClick(func() {
+			next := (a.themeMode.Peek() + 1) % 3
+			a.themeMode.Set(next)
+		}).Children(func() {
+			ui.Show(func() bool { return ThemeMode(a.themeMode.Get()) == ThemeAuto }, func() {
+				ui.Icon(svgMonitorTheme).Style(s.Of(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted)))
+			})
+			ui.Show(func() bool { return ThemeMode(a.themeMode.Get()) == ThemeLightMode }, func() {
+				ui.Icon(svgSun).Style(s.Of(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted)))
+			})
+			ui.Show(func() bool { return ThemeMode(a.themeMode.Get()) == ThemeDarkMode }, func() {
+				ui.Icon(svgMoon).Style(s.Of(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted)))
+			})
+		})
+
+		// Quiet clickable status pill (clicking opens Settings when runtime missing, Monitor when ready)
 		ui.Row().Style(s.Of(
 			s.Padding(5, 11), s.Radius(99), s.Gap(8), s.Align(s.Center),
 			s.Background(s.Palette.Surface),
@@ -404,10 +444,12 @@ func (a *App) buildTopBar(ctx *ui.Context) {
 func (a *App) buildMobile(ctx *ui.Context) {
 	ui.Column().Style(stFullWH).Children(func() {
 		ui.Row().Style(stMobHeader).Children(func() {
-			ui.Box().Style(s.Of(s.Width(30), s.Height(30), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1.5), s.BorderColor(s.Palette.Accent))).Children(func() {
-				ui.Text("祀").Style(s.Of(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)))
-			})
-			ui.Text("祀音").Style(s.Of(s.FontSize(17), s.FontWeight(s.Bold)))
+			if bmpLogo != nil {
+				ui.Box().Style(s.Of(s.Width(28), s.Height(28), s.Radius(7), s.Overflow(s.Clip))).Children(func() {
+					ui.Image(bmpLogo).Fit(ui.Cover).Style(stFullWH)
+				})
+			}
+			ui.Text("祀音").Style(s.Of(s.FontSize(16), s.FontWeight(s.Bold)))
 			ui.Badge(func() string {
 				if !a.connected.Get() {
 					return "离线"
@@ -449,11 +491,12 @@ func (a *App) buildMobile(ctx *ui.Context) {
 			a.mobileNavItem(ctx, tabLibrary, "作品")
 			a.mobileNavItem(ctx, tabBot, "接 Bot")
 			a.mobileNavItem(ctx, tabMonitor, "监控")
+			a.mobileNavItem(ctx, tabSettings, "设置")
 		})
 	})
 }
 
-func (a *App) navItem(ctx *ui.Context, id tabID, label, badge string) {
+func (a *App) navItem(ctx *ui.Context, id tabID, label string, icon *ui.SVG, badge string) {
 	ui.Row().Style(s.Dynamic(func() s.Attr {
 		if a.tab.Get() == id {
 			return stNavActive
@@ -465,13 +508,21 @@ func (a *App) navItem(ctx *ui.Context, id tabID, label, badge string) {
 			a.refreshAsync(ctx)
 		}
 	}).Children(func() {
-		// Slim vertical accent indicator for active route (Linear/native desktop feel)
+		// Slim vertical accent indicator for active route
 		ui.Box().Style(s.Dynamic(func() s.Attr {
 			if a.tab.Get() == id {
 				return s.Of(s.Width(3), s.Height(16), s.Radius(2), s.Background(s.Palette.Accent))
 			}
 			return s.Of(s.Width(3), s.Height(16), s.Background(s.Transparent))
 		}))
+		if icon != nil {
+			ui.Icon(icon).Style(s.Dynamic(func() s.Attr {
+				if a.tab.Get() == id {
+					return s.Of(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
+				}
+				return s.Of(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted))
+			}))
+		}
 		ui.Text(label).Style(s.Dynamic(func() s.Attr {
 			if a.tab.Get() == id {
 				return s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.Grow(1), s.TextColor(s.Palette.Text))
@@ -606,6 +657,7 @@ func (a *App) buildActivePage(ctx *ui.Context, narrow bool) {
 	ui.Show(func() bool { return a.tab.Get() == tabLibrary }, func() { a.buildLibrary(ctx) })
 	ui.Show(func() bool { return a.tab.Get() == tabBot }, func() { a.buildBotWizard(ctx, narrow) })
 	ui.Show(func() bool { return a.tab.Get() == tabMonitor }, func() { a.buildMonitor(ctx) })
+	ui.Show(func() bool { return a.tab.Get() == tabSettings }, func() { a.buildSettings(ctx) })
 }
 
 // buildStudio delivers a focused, unhurried studio layout:
@@ -761,12 +813,12 @@ func (a *App) buildStudioSideCards(ctx *ui.Context) {
 
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text("正文语言").Style(stBold13)
-				ui.Segmented(a.langIdx, langLabels...).Style(stFullW)
+				equalSegmented(a.langIdx, langLabels...)
 			})
 
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text("采样率").Style(stBold13)
-				ui.Segmented(a.srIdx, "24 kHz", "48 kHz").Style(stFullW)
+				equalSegmented(a.srIdx, "24 kHz", "48 kHz")
 			})
 
 			ui.Divider()
@@ -829,7 +881,9 @@ func (a *App) buildLibrary(ctx *ui.Context) {
 		ui.Row().Style(stRow12).Children(func() {
 			ui.Row().Style(stRowC).Children(func() {
 				ui.Text("导出格式").Style(stMuted)
-				ui.Segmented(a.exportFmtIdx, exportLabels...)
+				ui.Box().Style(s.Width(360)).Children(func() {
+					equalSegmented(a.exportFmtIdx, exportLabels...)
+				})
 			})
 			ui.Spacer()
 			ui.Button("导入音频").OnClick(func() { a.importAudioFile(ctx) })
@@ -1094,83 +1148,11 @@ func (a *App) buildMonitor(ctx *ui.Context) {
 			}).Style(s.Of(s.Width(s.Fill), s.Height(180)))
 		})
 
-		// Compact upstream Arutoria2024/Siyin sync panel
+		// Quiet footer link pointing to Settings for upstream/model management
 		ui.Show(func() bool { return a.status.Get().CanAdmin }, func() {
-			ui.Column().Style(stPanel).Children(func() {
-				ui.Row().Style(stRow12).Children(func() {
-					ui.Column().Style(s.Of(s.Grow(1), s.Gap(3))).Children(func() {
-						ui.Text("上游追踪与音色同步（Arutoria2024/Siyin）").Style(stH2)
-						ui.Text(func() string {
-							u := a.upstream.Get()
-							if u.Error != "" {
-								return "检查失败：" + u.Error
-							}
-							if u.LatestCommit == "" {
-								return "追踪上游仓库的音色清单、sidecar 与运行时版本，点击检查更新。"
-							}
-							cur, lat := u.CurrentCommit, u.LatestCommit
-							if len(cur) > 7 {
-								cur = cur[:7]
-							}
-							if len(lat) > 7 {
-								lat = lat[:7]
-							}
-							if u.HasUpdate {
-								return fmt.Sprintf("发现上游更新：%s (%s) → %s (%s) · %s", u.CurrentTag, cur, u.LatestTag, lat, u.CommitMessage)
-							}
-							return fmt.Sprintf("已与上游保持同步：%s (%s)", u.CurrentTag, cur)
-						}).Style(stMuted)
-					})
-					ui.Row().Style(stRowGap).Children(func() {
-						ui.Button("检查更新").OnClick(func() {
-							a.notice.Set("正在查询 GitHub 上游 Arutoria2024/Siyin…")
-							go func() {
-								st, err := a.getClient().CheckUpstream(context.Background())
-								ctx.Post(func() {
-									if err != nil {
-										a.notice.Set("检查上游失败：" + err.Error())
-										return
-									}
-									a.upstream.Set(st)
-									if st.HasUpdate {
-										a.notice.Set("发现上游新版本 " + st.LatestTag + "，可点击「一键同步」")
-									} else {
-										a.notice.Set("当前已是上游最新版本")
-									}
-								})
-							}()
-						})
-						ui.PrimaryButton("一键同步").OnClick(func() {
-							a.notice.Set("正在拉取上游 sidecar 与音色清单（保留本机 Token）…")
-							go func() {
-								res, err := a.getClient().SyncUpstream(context.Background())
-								ctx.Post(func() {
-									if err != nil {
-										a.notice.Set("同步失败：" + err.Error())
-										return
-									}
-									a.notice.Set(fmt.Sprintf("上游同步完成（新增音色 %d 个，已更新 %d 项）", res.VoicesAdded, len(res.CopiedPaths)))
-								})
-								a.refreshAsync(ctx)
-							}()
-						})
-						ui.Button("扫描音色").OnClick(func() {
-							go func() {
-								added, voices, err := a.getClient().RescanVoices(context.Background())
-								ctx.Post(func() {
-									if err != nil {
-										a.notice.Set("扫描失败：" + err.Error())
-										return
-									}
-									if len(voices) > 0 {
-										a.voices.Set(voices)
-									}
-									a.notice.Set(fmt.Sprintf("音色扫描完成：新增 %d 个，当前共 %d 个", added, len(voices)))
-								})
-							}()
-						})
-					})
-				})
+			ui.Row().Style(s.Of(stPanel, s.Align(s.Center))).Children(func() {
+				ui.Text("引擎安装、镜像代理与上游 Arutoria2024/Siyin 同步已统一收拢至「设置」。").Style(s.Of(stSmall, s.Grow(1)))
+				ui.Button("前往设置").OnClick(func() { a.tab.Set(tabSettings) })
 			})
 		})
 	})
