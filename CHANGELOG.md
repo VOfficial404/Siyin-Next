@@ -2,6 +2,16 @@
 
 All notable changes to **Siyin-Next** (unofficial community derivative of [Arutoria2024/Siyin](https://github.com/Arutoria2024/Siyin)) are documented in this file.
 
+## [v0.1.1] - 2026-12-09
+
+### Packaging & Distribution
+- **Installer + Portable Dual Editions (Windows / macOS / Linux)**:
+  - **Windows**: Graphical Inno Setup wizard (`Siyin-Next-Setup-windows-amd64.exe`, per-user install without UAC, optional desktop shortcut & `PATH` registration, AppData persistence) + Portable archive (`Siyin-Next-Portable-windows-amd64.zip` with `portable.flag` storing all data in `./data`).
+  - **macOS**: Native `.dmg` disk image (`Siyin-Next-darwin-{arm64,amd64}.dmg` with `Siyin-Next.app`, generated `AppIcon.icns`, and `/Applications` shortcut) + Portable archive (`Siyin-Next-Portable-darwin-{arm64,amd64}.tar.gz`).
+  - **Linux**: Native Debian package (`Siyin-Next-linux-{amd64,arm64}.deb` with `.desktop` launcher entry, hicolor icon, and `/usr/share/siyin-next/sidecar`) + Portable archive (`Siyin-Next-Portable-linux-{amd64,arm64}.tar.gz`).
+  - Every desktop bundle includes GUI (`siyin-app`), CLI (`siyin`), and `sidecar/` text frontend out of the box; standalone `siyin-*` CLI binaries and `siyin-app.wasm` remain published alongside them.
+- **Native Installed Sidecar Discovery**: Extended `config.LocateSidecarDir` to automatically locate `sidecar/` inside macOS `.app/Contents/Resources/sidecar` and Linux `/usr/share/siyin-next/sidecar`.
+
 ## [v0.1.0] - 2026-12-09
 
 ### Highlights

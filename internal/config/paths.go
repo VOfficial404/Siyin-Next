@@ -93,8 +93,10 @@ func ResolveConfigPath(appRoot string) string {
 // directory containing text_sidecar.py:
 //  1. <appRoot>/sidecar
 //  2. <appRoot>/frontend (upstream Siyin layout)
-//  3. <exeDir>/sidecar (next to executable)
-//  4. <exeDir>/../sidecar (parent directory of executable, e.g. dist/ or bin/)
+//  3. <exeDir>/sidecar (next to executable: Windows installer & portable bundles)
+//  4. <exeDir>/../Resources/sidecar (macOS .app bundle)
+//  5. <exeDir>/../share/siyin-next/sidecar (Linux .deb / prefix install)
+//  6. <exeDir>/../sidecar (parent directory of executable, e.g. dist/ or bin/)
 func LocateSidecarDir(appRoot string) string {
 	exePath, _ := os.Executable()
 	return LocateSidecarDirWith(appRoot, exePath)
@@ -111,9 +113,12 @@ func LocateSidecarDirWith(appRoot, exePath string) string {
 	}
 	if strings.TrimSpace(exePath) != "" {
 		exeDir := filepath.Dir(exePath)
+		parentDir := filepath.Dir(exeDir)
 		candidates = append(candidates,
 			filepath.Join(exeDir, "sidecar"),
-			filepath.Join(filepath.Dir(exeDir), "sidecar"),
+			filepath.Join(parentDir, "Resources", "sidecar"),
+			filepath.Join(parentDir, "share", "siyin-next", "sidecar"),
+			filepath.Join(parentDir, "sidecar"),
 		)
 	}
 	for _, dir := range candidates {

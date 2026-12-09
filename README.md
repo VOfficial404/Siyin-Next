@@ -41,13 +41,21 @@ Windows · macOS · Linux · Android · iOS · Web — Go 1.27 + MyGo 纯 Go 原
 
 ## 下载与安装
 
-| 平台 / 场景 | 获取与部署方式 | 说明 |
-|---|---|---|
-| **Windows / macOS / Linux 桌面端** | [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) 下载 `siyin-app-*` 与 `siyin-*` | 单文件无 CGO；桌面端内嵌本地服务与运行时拉取向导 |
-| **Linux 服务器 / Docker（含 CUDA）** | `docker compose up -d --build`（GPU 追加 `-f docker-compose.gpu.yml`） | 浏览器访问 `http://<host>:9881/web/`；详见 [docs/docker-server.md](docs/docker-server.md) |
-| **Grok Bot 云电脑 / 纯 CPU VPS** | `bash scripts/setup-cloud-cpu.sh --build-gsv --download-models` | 免 `sudo`、`127.0.0.1:9881` 零穿透 24/7 常驻；详见 [docs/cloud-and-cpu.md](docs/cloud-and-cpu.md) |
-| **Google Colab 按需 GPU** | 打开 [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) | T4 / L4 / A100 临时极速推理 + Drive 缓存与公网 HTTPS 隧道 |
-| **Android / iOS / Web** | `mygo build -platform android\|ios` 或 `GOOS=js GOARCH=wasm` | 纯远程客户端（零 SQLite 依赖），粘贴 `siyin://` 配对码即用 |
+桌面图形客户端在 [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) 中同时提供**安装版**与**便携版**（均内置 GUI、`siyin` CLI 与 `sidecar/` 文本前端）：
+
+- **安装版**：带系统快捷方式/菜单图标与标准卸载程序，配置、模型与作品库默认存放在系统用户目录（Windows `%LocalAppData%\Siyin-Next`、macOS `~/Library/Application Support/Siyin-Next`、Linux `~/.local/share/siyin-next`），重装或升级不丢数据。
+- **便携版**：解压即用，内置 `portable.flag`，所有配置、模型与作品全保存在程序同级 `data/` 目录，不写系统盘，适合放移动硬盘或自定义目录。
+
+| 平台 / 场景 | 安装版（推荐日常使用） | 便携版（解压即用） | 说明 |
+|---|---|---|---|
+| **Windows (x64)** | `Siyin-Next-Setup-windows-amd64.exe` | `Siyin-Next-Portable-windows-amd64.zip` | 免管理员权限用户级安装向导，可选桌面图标与 `PATH` |
+| **macOS (Apple Silicon / Intel)** | `Siyin-Next-darwin-{arm64,amd64}.dmg` | `Siyin-Next-Portable-darwin-{arm64,amd64}.tar.gz` | `.dmg` 拖入「应用程序」即用；便携版自带 `portable.flag` |
+| **Linux (x64 / arm64)** | `Siyin-Next-linux-{amd64,arm64}.deb` | `Siyin-Next-Portable-linux-{amd64,arm64}.tar.gz` | `.deb` 自动注册桌面图标与 `siyin`/`siyin-app` 命令 |
+| **纯命令行 / 服务器单文件** | — | `siyin-{windows,darwin,linux}-*` | 轻量单二进制 CLI 与 Web 控制台，供服务器/云电脑/脚本调用 |
+| **Linux 服务器 / Docker（含 CUDA）** | `docker compose up -d --build`（GPU 追加 `-f docker-compose.gpu.yml`） | — | 浏览器访问 `http://<host>:9881/web/`；详见 [docs/docker-server.md](docs/docker-server.md) |
+| **Grok Bot 云电脑 / 纯 CPU VPS** | `bash scripts/setup-cloud-cpu.sh --build-gsv --download-models` | — | 免 `sudo`、`127.0.0.1:9881` 零穿透 24/7 常驻；详见 [docs/cloud-and-cpu.md](docs/cloud-and-cpu.md) |
+| **Google Colab 按需 GPU** | 打开 [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) | — | T4 / L4 / A100 临时极速推理 + Drive 缓存与公网 HTTPS 隧道 |
+| **Android / iOS / Web** | `mygo build -platform android\|ios` 或 `siyin-app.wasm` | — | 纯远程客户端（零 SQLite 依赖），粘贴 `siyin://` 配对码即用 |
 
 ## 快速开始
 

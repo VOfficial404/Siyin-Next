@@ -153,6 +153,30 @@ func TestLocateSidecarDir(t *testing.T) {
 		}
 	})
 
+	t.Run("macOS .app bundle Resources/sidecar", func(t *testing.T) {
+		root := t.TempDir()
+		appRoot := filepath.Join(root, "appdata")
+		exePath := filepath.Join(root, "Siyin-Next.app", "Contents", "MacOS", "siyin-app")
+		want := filepath.Join(root, "Siyin-Next.app", "Contents", "Resources", "sidecar")
+		writeScript(want)
+
+		if got := LocateSidecarDirWith(appRoot, exePath); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Linux .deb /usr/share/siyin-next/sidecar", func(t *testing.T) {
+		root := t.TempDir()
+		appRoot := filepath.Join(root, "appdata")
+		exePath := filepath.Join(root, "usr", "bin", "siyin-app")
+		want := filepath.Join(root, "usr", "share", "siyin-next", "sidecar")
+		writeScript(want)
+
+		if got := LocateSidecarDirWith(appRoot, exePath); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
 	t.Run("returns empty when absent", func(t *testing.T) {
 		root := t.TempDir()
 		if got := LocateSidecarDirWith(filepath.Join(root, "appdata"), filepath.Join(root, "dist", "siyin-app.exe")); got != "" {

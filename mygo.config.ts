@@ -3,7 +3,7 @@ export default {
   name: "Siyin-Next",
   displayName: "祀音 · Siyin-Next",
   identifier: "io.github.vofficial404.siyin-next",
-  version: "0.1.0",
+  version: "0.1.1",
   entry: "./cmd/siyin-app",
   nativeUI: true,
   icon: "./assets/logo.png",

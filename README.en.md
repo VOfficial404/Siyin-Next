@@ -41,13 +41,21 @@ Windows · macOS · Linux · Android · iOS · Web — Pure-Go Native UI (Go 1.2
 
 ## Installation
 
-| Target | How to install / run | Notes |
-|---|---|---|
-| **Windows / macOS / Linux Desktop** | Download `siyin-app-*` & `siyin-*` from [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) | Single-binary zero-CGO builds; desktop app embeds the local server & setup wizard |
-| **Linux Server / Docker (incl. CUDA)** | `docker compose up -d --build` (add `-f docker-compose.gpu.yml` for GPU) | Open `http://<host>:9881/web/`; see [docs/docker-server.md](docs/docker-server.md) |
-| **Grok Bot Cloud PC / CPU VPS** | `bash scripts/setup-cloud-cpu.sh --build-gsv --download-models` | Rootless `127.0.0.1:9881` 24/7 mode with zero tunneling; see [docs/cloud-and-cpu.md](docs/cloud-and-cpu.md) |
-| **Google Colab On-Demand GPU** | Open [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) | Fast T4 / L4 / A100 inference with Drive caching & temporary HTTPS tunnel |
-| **Android / iOS / Web** | `mygo build -platform android\|ios` or `GOOS=js GOARCH=wasm` | Thin remote client (zero SQLite); connect via a `siyin://` pairing URI |
+Desktop GUI builds on [GitHub Releases](https://github.com/VOfficial404/Siyin-Next/releases) are shipped in both **Installer** and **Portable** editions (each bundles the GUI app, `siyin` CLI, and `sidecar/` text frontend):
+
+- **Installer edition**: Registers app shortcuts/launcher icons and a standard uninstaller; user config, models, and library live in OS AppData (Windows `%LocalAppData%\Siyin-Next`, macOS `~/Library/Application Support/Siyin-Next`, Linux `~/.local/share/siyin-next`) so upgrades never wipe your data.
+- **Portable edition**: Extract and run anywhere; includes `portable.flag` so all settings, models, and outputs stay inside `./data` next to the binary without touching OS AppData.
+
+| Target | Installer (Recommended) | Portable (Extract & Run) | Notes |
+|---|---|---|---|
+| **Windows (x64)** | `Siyin-Next-Setup-windows-amd64.exe` | `Siyin-Next-Portable-windows-amd64.zip` | Per-user Inno Setup wizard (no UAC needed), optional desktop icon & `PATH` |
+| **macOS (Apple Silicon / Intel)** | `Siyin-Next-darwin-{arm64,amd64}.dmg` | `Siyin-Next-Portable-darwin-{arm64,amd64}.tar.gz` | Drag `Siyin-Next.app` into `/Applications`; portable archive includes `portable.flag` |
+| **Linux (x64 / arm64)** | `Siyin-Next-linux-{amd64,arm64}.deb` | `Siyin-Next-Portable-linux-{amd64,arm64}.tar.gz` | `.deb` installs `/usr/bin/siyin-app`, `/usr/bin/siyin`, desktop entry & icon |
+| **Standalone CLI / Headless** | — | `siyin-{windows,darwin,linux}-*` | Single-binary CLI + embedded `/web/` panel for servers & scripts |
+| **Linux Server / Docker (incl. CUDA)** | `docker compose up -d --build` (add `-f docker-compose.gpu.yml` for GPU) | — | Open `http://<host>:9881/web/`; see [docs/docker-server.md](docs/docker-server.md) |
+| **Grok Bot Cloud PC / CPU VPS** | `bash scripts/setup-cloud-cpu.sh --build-gsv --download-models` | — | Rootless `127.0.0.1:9881` 24/7 mode with zero tunneling; see [docs/cloud-and-cpu.md](docs/cloud-and-cpu.md) |
+| **Google Colab On-Demand GPU** | Open [`deploy/colab/Siyin_Next_Colab.ipynb`](deploy/colab/Siyin_Next_Colab.ipynb) | — | Fast T4 / L4 / A100 inference with Drive caching & temporary HTTPS tunnel |
+| **Android / iOS / Web** | `mygo build -platform android\|ios` or `siyin-app.wasm` | — | Thin remote client (zero SQLite); connect via a `siyin://` pairing URI |
 
 ## Quick Start
 
