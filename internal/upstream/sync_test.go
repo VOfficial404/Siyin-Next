@@ -65,4 +65,19 @@ func TestCheckUpdateAndSyncFromSource(t *testing.T) {
 	if updatedLock.Commit != "newsha222" || updatedLock.Tag != "v1.2.0" {
 		t.Fatalf("lock not updated: %+v", updatedLock)
 	}
+	origSyncedAt := updatedLock.SyncedAt
+
+	// Calling SyncFromSource again with the exact same commit & tag must be a strict no-op
+	// (no file copies, Changed=false, and lock.json synced_at untouched).
+	res2, err := SyncFromSource(repoRoot, upDir, "newsha222", "v1.2.0")
+	if err != nil {
+		t.Fatalf("second SyncFromSource failed: %v", err)
+	}
+	if res2.Changed || len(res2.CopiedPaths) != 0 {
+		t.Fatalf("expected no-op sync when unchanged, got: %+v", res2)
+	}
+	afterLock, _ := LoadLock(repoRoot)
+	if afterLock.SyncedAt != origSyncedAt {
+		t.Fatalf("expected synced_at unchanged on no-op sync, got %q want %q", afterLock.SyncedAt, origSyncedAt)
+	}
 }

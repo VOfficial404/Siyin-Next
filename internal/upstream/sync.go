@@ -190,6 +190,20 @@ func SyncFromSource(repoRoot, upstreamDir, commitSHA, tag string) (SyncResult, e
 		Tag:            tag,
 	}
 
+	// Short-circuit when upstream commit and tag are already locked so daily cron
+	// syncs never churn tracked files or rewrite synced_at timestamps.
+	sameCommit := lock.Commit != "" && (commitSHA == "" || commitSHA == lock.Commit)
+	sameTag := tag == "" || tag == lock.Tag
+	if sameCommit && sameTag {
+		if res.NewCommit == "" {
+			res.NewCommit = lock.Commit
+		}
+		if res.Tag == "" {
+			res.Tag = lock.Tag
+		}
+		return res, nil
+	}
+
 	for srcRel, dstRel := range lock.TrackedPaths {
 		src := filepath.Join(upstreamDir, filepath.FromSlash(srcRel))
 		info, err := os.Stat(src)
@@ -225,11 +239,28 @@ func SyncFromSource(repoRoot, upstreamDir, commitSHA, tag string) (SyncResult, e
 }
 
 // SyncFromGit clones upstream shallowly into a temp directory and applies SyncFromSource.
+// When the GitHub API confirms the upstream branch commit and latest release tag already
+// match upstream/lock.json, it short-circuits cleanly without cloning or touching files.
 func SyncFromGit(ctx context.Context, repoRoot string) (SyncResult, error) {
 	lock, err := LoadLock(repoRoot)
 	if err != nil {
 		return SyncResult{}, err
 	}
+	latestTag := lock.Tag
+	if st, err := CheckUpdate(ctx, repoRoot, ""); err == nil {
+		if st.LatestTag != "" {
+			latestTag = st.LatestTag
+		}
+		if !st.HasUpdate {
+			return SyncResult{
+				PreviousCommit: lock.Commit,
+				NewCommit:      lock.Commit,
+				Tag:            lock.Tag,
+				Changed:        false,
+			}, nil
+		}
+	}
+
 	tmp, err := os.MkdirTemp("", "siyin-upstream-*")
 	if err != nil {
 		return SyncResult{}, err
@@ -247,11 +278,7 @@ func SyncFromGit(ctx context.Context, repoRoot string) (SyncResult, error) {
 	}
 	sha := strings.TrimSpace(string(shaBytes))
 
-	tag := lock.Tag
-	if st, err := CheckUpdate(ctx, repoRoot, ""); err == nil && st.LatestTag != "" {
-		tag = st.LatestTag
-	}
-	return SyncFromSource(repoRoot, tmp, sha, tag)
+	return SyncFromSource(repoRoot, tmp, sha, latestTag)
 }
 
 func copyFile(src, dst string) error {

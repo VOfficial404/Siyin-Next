@@ -1,2 +1,9 @@
 *.sh text eol=lf
 *.iss text eol=crlf
+sidecar/**/*.py text eol=lf
+sidecar/**/*.rep text eol=lf
+sidecar/**/*.txt text eol=lf
+sidecar/**/*.md text eol=lf
+sidecar/**/*.csv text eol=lf
+sidecar/**/*.pickle binary
+sidecar/**/*.dict binary
